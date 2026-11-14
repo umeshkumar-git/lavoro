@@ -28,8 +28,11 @@ jobs:
             - name: Install backend dependencies
               run: npm --prefix backend ci
 
-            - name: Run lint checks
-              run: npm run lint
+            - name: Run lint and type checks
+              run: |
+                  npm run lint
+                  npm run typecheck
+                  npm run build
 
             - name: Run test suite with c8 coverage
               run: npm run test:coverage
