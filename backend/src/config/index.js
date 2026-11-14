@@ -8,16 +8,16 @@ function requireJwtSecret() {
 			throw new Error("JWT_SECRET must be set in production.");
 		}
 		if (secret.length < 32) {
-			throw new Error("JWT_SECRET must be at least 32 characters long in production.");
+			throw new Error(
+				"JWT_SECRET must be at least 32 characters long in production.",
+			);
 		}
 		return secret;
 	}
 
 	if (secret) return secret;
 
-	console.warn(
-		"⚠️  JWT_SECRET not set — using an insecure dev-only fallback.",
-	);
+	console.warn("⚠️  JWT_SECRET not set — using an insecure dev-only fallback.");
 	return "lavoro-dev-secret-DO-NOT-USE-IN-PROD";
 }
 
@@ -30,9 +30,6 @@ const config = {
 		secret: requireJwtSecret(),
 		accessTtl: process.env.JWT_ACCESS_TTL || "15m",
 		refreshTtl: process.env.JWT_REFRESH_TTL || "7d",
-	},
-	redis: {
-		url: process.env.REDIS_URL || "redis://localhost:6379",
 	},
 	db: {
 		url: process.env.DATABASE_URL || "",

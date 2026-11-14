@@ -1,5 +1,11 @@
-const { getProfile, getTasks, getReminders, getPlans, getConversation } = require("../data/store");
-const cache = require("../cache/redisCache");
+const {
+	getProfile,
+	getTasks,
+	getReminders,
+	getPlans,
+	getConversation,
+} = require("../data/store");
+const cache = require("../cache/memoryCache");
 
 async function buildDashboardMetrics(sessionId = "default-session") {
 	const profile = getProfile(sessionId);

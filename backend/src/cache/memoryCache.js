@@ -29,5 +29,4 @@ module.exports = {
 	get,
 	set,
 	del,
-	memoryCache,
 };
