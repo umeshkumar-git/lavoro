@@ -1,4 +1,3 @@
-const path = require("path");
 const { createUser, findByEmail } = require("../backend/src/repositories/userRepository");
 const { USER_ROLES } = require("../backend/src/shared/constants");
 
