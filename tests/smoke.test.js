@@ -266,16 +266,27 @@ test("jobs endpoint allows status inspection by ID", async () => {
 });
 
 test("project endpoints provide structure, file viewing, and search", async () => {
-	const structRes = await request(app).get("/api/project/structure");
+	const loginRes = await request(app)
+		.post("/api/auth/login")
+		.send({ email: "admin@example.com", password: DEV_SEED_PASSWORD });
+	const adminToken = loginRes.body.tokens.accessToken;
+
+	const structRes = await request(app)
+		.get("/api/project/structure")
+		.set("Authorization", `Bearer ${adminToken}`);
 	assert.equal(structRes.status, 200);
 	assert.ok(Array.isArray(structRes.body.project.files));
 	assert.ok(structRes.body.project.files.length > 0);
 
-	const fileRes = await request(app).get("/api/project/file?path=README.md");
+	const fileRes = await request(app)
+		.get("/api/project/file?path=README.md")
+		.set("Authorization", `Bearer ${adminToken}`);
 	assert.equal(fileRes.status, 200);
 	assert.ok(fileRes.body.file.content.length > 0);
 
-	const searchRes = await request(app).get("/api/project/search?q=Lavoro");
+	const searchRes = await request(app)
+		.get("/api/project/search?q=Lavoro")
+		.set("Authorization", `Bearer ${adminToken}`);
 	assert.equal(searchRes.status, 200);
 	assert.ok(Array.isArray(searchRes.body.results));
 });

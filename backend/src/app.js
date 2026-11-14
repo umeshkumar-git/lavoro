@@ -27,6 +27,8 @@ const {
 const db = require("./db");
 const { createRateLimiter } = require("./middleware/rateLimit");
 const { validateBody } = require("./middleware/validation");
+const { authenticate, requireRole } = require("./middleware/auth");
+const { USER_ROLES } = require("./shared/constants");
 const {
 	profileSchema,
 	taskCreateSchema,
@@ -327,43 +329,82 @@ app.post("/api/ai/stream", validateBody(chatMessageSchema), async (req, res) => 
 	}
 });
 
+function checkProjectToolsEnabled(req, res, next) {
+	const isEnabled =
+		process.env.ENABLE_PROJECT_TOOLS !== undefined
+			? process.env.ENABLE_PROJECT_TOOLS === "true"
+			: process.env.NODE_ENV !== "production";
+
+	if (!isEnabled) {
+		return res.status(403).json({
+			success: false,
+			message: "Project tools are disabled in this environment.",
+		});
+	}
+	next();
+}
+
 app.post("/api/reset", (req, res) => {
+	if (process.env.NODE_ENV === "production") {
+		return res.status(403).json({
+			success: false,
+			message: "Reset endpoint is disabled in production.",
+		});
+	}
 	resetSession(getSessionId(req));
 	res.json({ success: true, message: "Conversation reset." });
 });
 
-app.get("/api/project/structure", async (req, res) => {
-	try {
-		res.json({
-			success: true,
-			project: await getProjectStructure(projectRoot),
-		});
-	} catch (error) {
-		sendError(res, error);
-	}
-});
+app.get(
+	"/api/project/structure",
+	checkProjectToolsEnabled,
+	authenticate,
+	requireRole(USER_ROLES.ADMIN),
+	async (req, res) => {
+		try {
+			res.json({
+				success: true,
+				project: await getProjectStructure(projectRoot),
+			});
+		} catch (error) {
+			sendError(res, error);
+		}
+	},
+);
 
-app.get("/api/project/file", async (req, res) => {
-	try {
-		res.json({
-			success: true,
-			file: await readProjectFile(projectRoot, req.query.path),
-		});
-	} catch (error) {
-		sendError(res, error);
-	}
-});
+app.get(
+	"/api/project/file",
+	checkProjectToolsEnabled,
+	authenticate,
+	requireRole(USER_ROLES.ADMIN),
+	async (req, res) => {
+		try {
+			res.json({
+				success: true,
+				file: await readProjectFile(projectRoot, req.query.path),
+			});
+		} catch (error) {
+			sendError(res, error);
+		}
+	},
+);
 
-app.get("/api/project/search", async (req, res) => {
-	try {
-		res.json({
-			success: true,
-			results: await searchProject(projectRoot, req.query.q),
-		});
-	} catch (error) {
-		sendError(res, error);
-	}
-});
+app.get(
+	"/api/project/search",
+	checkProjectToolsEnabled,
+	authenticate,
+	requireRole(USER_ROLES.ADMIN),
+	async (req, res) => {
+		try {
+			res.json({
+				success: true,
+				results: await searchProject(projectRoot, req.query.q),
+			});
+		} catch (error) {
+			sendError(res, error);
+		}
+	},
+);
 
 app.get(/.*/, (req, res) => {
 	res.sendFile(path.join(frontendDir, "index.html"));

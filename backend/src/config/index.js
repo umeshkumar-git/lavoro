@@ -31,6 +31,10 @@ const config = {
 		url: process.env.DATABASE_URL || "",
 		path: process.env.SQLITE_PATH || "",
 	},
+	enableProjectTools:
+		process.env.ENABLE_PROJECT_TOOLS !== undefined
+			? process.env.ENABLE_PROJECT_TOOLS === "true"
+			: process.env.NODE_ENV !== "production",
 	allowedOrigins: new Set([
 		"https://lavoro.umeshshah.in",
 		"https://umeshshah.in",

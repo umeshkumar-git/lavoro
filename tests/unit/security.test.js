@@ -1,7 +1,21 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
 const request = require("supertest");
+const jwt = require("../../backend/node_modules/jsonwebtoken");
 const app = require("../../backend/src/app");
+const config = require("../../backend/src/config");
+
+const adminToken = jwt.sign(
+	{ sub: "admin-sec-1", email: "admin-sec@example.com", role: "admin" },
+	config.jwt.secret,
+);
+const userToken = jwt.sign(
+	{ sub: "user-sec-1", email: "user-sec@example.com", role: "user" },
+	config.jwt.secret,
+);
 
 test("helmet applies standard security headers across HTTP responses", async () => {
 	const res = await request(app).get("/api/health");
@@ -102,4 +116,113 @@ test("auth rate limiter restricts /api/auth/login to max attempts per IP with 42
 		.send({ email: "attacker@example.com", password: "wrong-password-here" });
 
 	assert.equal(freshIpRes.status, 401, "Different IP should not be blocked by target IP's limit");
+});
+
+test("/api/project/file rejects path traversal attempts with 400 and never returns content", async () => {
+	// 1. ../ traversal
+	const dotDotRes = await request(app)
+		.get("/api/project/file?path=../../etc/passwd")
+		.set("Authorization", `Bearer ${adminToken}`);
+	assert.equal(dotDotRes.status, 400);
+	assert.equal(dotDotRes.body.file, undefined);
+
+	// 2. Encoded traversal (%2e%2e%2f)
+	const encodedRes = await request(app)
+		.get("/api/project/file?path=%2e%2e%2f%2e%2e%2fetc%2fpasswd")
+		.set("Authorization", `Bearer ${adminToken}`);
+	assert.equal(encodedRes.status, 400);
+	assert.equal(encodedRes.body.file, undefined);
+
+	// 3. Absolute path
+	const absRes = await request(app)
+		.get("/api/project/file?path=/etc/passwd")
+		.set("Authorization", `Bearer ${adminToken}`);
+	assert.equal(absRes.status, 400);
+	assert.equal(absRes.body.file, undefined);
+
+	// Null byte
+	const nullRes = await request(app)
+		.get("/api/project/file?path=package.json%00.png")
+		.set("Authorization", `Bearer ${adminToken}`);
+	assert.equal(nullRes.status, 400);
+	assert.equal(nullRes.body.file, undefined);
+});
+
+test("/api/project/file rejects symlink escaping the project root", async () => {
+	const projectRoot = config.projectRoot;
+	const tempTarget = path.join(os.tmpdir(), "lavoro-test-outside.txt");
+	const symlinkPath = path.join(projectRoot, "test-symlink.txt");
+	fs.writeFileSync(tempTarget, "sensitive secret data");
+
+	try {
+		if (fs.existsSync(symlinkPath)) fs.unlinkSync(symlinkPath);
+		fs.symlinkSync(tempTarget, symlinkPath);
+
+		const res = await request(app)
+			.get("/api/project/file?path=test-symlink.txt")
+			.set("Authorization", `Bearer ${adminToken}`);
+		assert.ok(
+			[400, 403].includes(res.status),
+			"Symlink pointing outside root must return 400 or 403",
+		);
+		assert.equal(res.body.file, undefined);
+	} finally {
+		if (fs.existsSync(symlinkPath)) fs.unlinkSync(symlinkPath);
+		if (fs.existsSync(tempTarget)) fs.unlinkSync(tempTarget);
+	}
+});
+
+test("/api/project/file blocks .env and key or certificate files with 403", async () => {
+	// Block .env
+	const envRes = await request(app)
+		.get("/api/project/file?path=.env")
+		.set("Authorization", `Bearer ${adminToken}`);
+	assert.equal(envRes.status, 403);
+	assert.equal(envRes.body.file, undefined);
+
+	// Block .key file
+	const keyRes = await request(app)
+		.get("/api/project/file?path=server.key")
+		.set("Authorization", `Bearer ${adminToken}`);
+	assert.equal(keyRes.status, 403);
+	assert.equal(keyRes.body.file, undefined);
+});
+
+test("/api/project/file rejects oversized files with 400", async () => {
+	const projectRoot = config.projectRoot;
+	const bigFilePath = path.join(projectRoot, "test-oversized.txt");
+	// 205 KB exceeds the 200 KB cap
+	fs.writeFileSync(bigFilePath, Buffer.alloc(205 * 1024, "X"));
+
+	try {
+		const res = await request(app)
+			.get("/api/project/file?path=test-oversized.txt")
+			.set("Authorization", `Bearer ${adminToken}`);
+		assert.equal(res.status, 400);
+		assert.equal(res.body.file, undefined);
+	} finally {
+		if (fs.existsSync(bigFilePath)) fs.unlinkSync(bigFilePath);
+	}
+});
+
+test("/api/project/file rejects non-admin users with 403", async () => {
+	const res = await request(app)
+		.get("/api/project/file?path=README.md")
+		.set("Authorization", `Bearer ${userToken}`);
+	assert.equal(res.status, 403);
+	assert.equal(res.body.file, undefined);
+	assert.match(res.body.message, /permissions/i);
+});
+
+test("/api/project endpoints reject requests when ENABLE_PROJECT_TOOLS is false", async () => {
+	process.env.ENABLE_PROJECT_TOOLS = "false";
+	try {
+		const res = await request(app)
+			.get("/api/project/file?path=README.md")
+			.set("Authorization", `Bearer ${adminToken}`);
+		assert.equal(res.status, 403);
+		assert.match(res.body.message, /disabled/i);
+	} finally {
+		delete process.env.ENABLE_PROJECT_TOOLS;
+	}
 });
