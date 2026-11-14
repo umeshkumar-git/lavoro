@@ -1,209 +1,186 @@
-# Lavoro System Architecture
+# Lavoro Technical Architecture & API Documentation
 
-## Overview
+## 1. System Overview
 
-Lavoro is an autonomous AI Productivity Agent designed to manage tasks, schedule reminders, organize daily plans, and search local codebases and knowledge documents.
+Lavoro is a full-stack, local-first AI productivity workspace designed for executive daily planning, task orchestration, context retrieval, and conversational assistance.
 
-Rather than relying on single-shot completions or fragile regex matching, Lavoro implements an iterative **Plan → Act → Observe → Repeat** agent loop powered by Gemini's native function-calling API, with an offline deterministic fallback.
+The architecture emphasizes **verifiable correctness, minimal operational overhead, and multi-layered defense-in-depth**:
+
+- **Application Core**: Node.js & Express 5 serving modular API routes and an app shell.
+- **AI Orchestration**: Multi-turn agent loop with Google Gemini function-calling and deterministic offline fallback.
+- **Persistence & Storage**: Embedded SQLite with WAL mode, foreign keys, versioned migrations, and SHA-256 refresh token family tracking.
+- **Knowledge Retrieval**: Sliding-window chunking and in-process cosine similarity scan over neural vector embeddings.
+- **Frontend Architecture**: Modern vanilla ES modules with safe DOM rendering guaranteeing zero script injection (XSS).
+
+```mermaid
+flowchart TD
+    Client["Client Browser<br/>(ES Modules: api, auth, chat, tasks, main)"]
+    Server["Express 5 Application Server<br/>(backend/src/app.js)"]
+    AuthMW["Auth & Rate Limit Guards<br/>(JWT, Bcrypt, Role-Based Access)"]
+    Agent["AI Orchestrator<br/>(Gemini 3 Flash & Tool Engine)"]
+    DB[("Embedded SQLite<br/>(data/lavoro.db · WAL mode)")]
+    RAG["Vector RAG Engine<br/>(Cosine Similarity Scan)"]
+    Cache["In-Memory LRU Cache<br/>(memoryCache.js)"]
+
+    Client -->|"HTTP / SSE"| Server
+    Server --> AuthMW
+    AuthMW --> Agent
+    AuthMW --> DB
+    AuthMW --> Cache
+    Agent -->|"Function Calling"| DB
+    Agent -->|"Context Search"| RAG
+    RAG --> DB
+```
 
 ---
 
-## 1. The Autonomous Agent Loop
+## 2. Autonomous Agent Loop
 
-The core interaction follows a 4-stage lifecycle:
+Lavoro executes tasks using an iterative **Plan $\to$ Act $\to$ Observe $\to$ Synthesize** multi-turn loop rather than fragile single-shot text generation.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as User / Client
+    actor User as User Browser
+    participant App as Express Controller
     participant Orch as AIOrchestrator
-    participant Model as Gemini LLM (Function Calling)
-    participant Tools as Tool Engine (tools.js)
-    participant Store as Workspace Store / Scanner
+    participant Gemini as Gemini LLM (Function Calling)
+    participant Engine as Tool Engine (tools.js)
+    participant SQLite as SQLite / Workspace
 
-    User->>Orch: User Prompt (e.g. "Add high-priority task...")
-    Note over Orch: 1. Context Assembly<br/>(Profile, Session History, Tools)
-    Orch->>Model: Chat Request + JSON Tool Declarations
-    Note over Model: 2. Tool Selection
-    Model-->>Orch: Function Call (e.g. createTask)
+    User->>App: POST /api/ai/stream (prompt, mode, session)
+    App->>Orch: streamPlanAndExecute(prompt, mode, context)
+    Note over Orch: 1. Assemble context, profile & tool schemas
+    Orch->>Gemini: Prompt + JSON Tool Declarations
+    Note over Gemini: 2. Reasoning & Tool Selection
+    Gemini-->>Orch: functionCall: createTask(title, priority, due)
+    Orch-->>User: SSE Event: { type: "tool", tool: "createTask" }
     Note over Orch: 3. Sandboxed Execution
-    Orch->>Tools: executeTool("createTask", args, context)
-    Tools->>Store: Mutate store / Scan project
-    Store-->>Tools: Success & New State
-    Tools-->>Orch: Tool Result Payload
-    Orch-->>User: SSE Event: { type: "tool", tool: "createTask", ... }
+    Orch->>Engine: executeTool("createTask", args)
+    Engine->>SQLite: INSERT INTO tasks (...)
+    SQLite-->>Engine: Created task entity
+    Engine-->>Orch: Tool Result Payload
     Note over Orch: 4. Observation & Feed-back
-    Orch->>Model: Send Function Response (Observation)
-    Note over Model: Multi-Turn Synthesis or Next Tool
-    Model-->>Orch: Final Natural Language Answer
-    Orch-->>User: SSE Chunks / JSON Response
+    Orch->>Gemini: functionResponse(observation)
+    Note over Gemini: Multi-turn synthesis or next tool call
+    Gemini-->>Orch: Final conversational answer
+    Orch-->>User: SSE Event: { type: "chunk", text: "..." }
+    Orch-->>User: SSE Event: { type: "done" }
 ```
 
-### Stage 1: Context Assembly
+### Registered Tool Capabilities
 
-When a request arrives at `/api/ai/chat` or `/api/ai/stream`:
-
-- The user's active session state, preferences, and workspace status are retrieved from `store.js`.
-- The conversation history is assembled along with system instructions defined in `ai/prompts.js`.
-- Available tool schemas from `ai/tools.js` are packaged into the request payload.
-
-### Stage 2: Tool Selection
-
-- The request is sent to Gemini with native function declarations (`TOOL_DECLARATIONS`).
-- Gemini's reasoning engine analyzes the intent and determines whether a tool should be invoked or if a direct conversational response is appropriate.
-- When an action is required, Gemini returns one or more structured `functionCall` objects containing validated arguments.
-
-### Stage 3: Sandboxed Execution
-
-- The `AIOrchestrator` receives the function call and dispatches execution to `executeTool(name, args, context)` in `backend/src/ai/tools.js`.
-- Tools run within controlled boundaries:
-    - `createTask`: Adds tasks to the workspace with priority, category, and due date validation.
-    - `addReminder`: Registers scheduled alerts into the user's reminder list.
-    - `createDailyPlan`: Compiles a time-blocked schedule of focus blocks, tasks, and breaks.
-    - `searchProject`: Searches the project workspace for matching files and text snippets.
-    - `queryDocuments`: Performs retrieval over indexed knowledge documents.
-    - `getWorkspaceSummary`: Provides an up-to-date summary of active tasks and reminders.
-- Tool events are emitted to the client via Server-Sent Events (`SSE`) so the user sees live execution feedback in the UI.
-
-### Stage 4: Observation & Synthesis
-
-- The output of the executed tool (status, error messages, or created entities) is packaged as a `functionResponse` and sent back into the Gemini chat session.
-- Gemini observes the result and can either:
-    1. Call another tool if multi-step reasoning is required (up to `maxIterations = 4`).
-    2. Synthesize a comprehensive natural-language response explaining what action was taken and offering relevant next steps.
+| Tool                  | Parameters                                       | Description                                        |
+| :-------------------- | :----------------------------------------------- | :------------------------------------------------- |
+| `createTask`          | `title` (req), `priority`, `dueDate`, `category` | Inserts validated task into user workspace         |
+| `addReminder`         | `text` (req), `time`                             | Schedules a reminder alert with timestamp          |
+| `createDailyPlan`     | `focusBlocks`, `tasks`, `breaks`                 | Assembles time-blocked focus intervals             |
+| `searchProject`       | `query` (req), `maxResults`                      | Searches workspace files (admin-only, sandboxed)   |
+| `queryDocuments`      | `query` (req), `limit`                           | Performs semantic cosine search over indexed notes |
+| `getWorkspaceSummary` | none                                             | Returns active counts for tasks and reminders      |
 
 ---
 
-## 2. Tool Declarations Schema
+## 3. Storage & Persistence Architecture
 
-All tools are declared with strict JSON Schema definitions accepted by `@google/generative-ai`:
+### Embedded SQLite with Versioned Migrations
 
-| Tool Name             | Parameters                                       | Description                                                       |
-| :-------------------- | :----------------------------------------------- | :---------------------------------------------------------------- |
-| `createTask`          | `title` (req), `priority`, `dueDate`, `category` | Create a new task in the productivity workspace.                  |
-| `addReminder`         | `text` (req), `time`                             | Schedule a reminder with a specific time or description.          |
-| `createDailyPlan`     | `focusBlocks`, `tasks`, `breaks`                 | Generate or structure a daily time-blocked plan.                  |
-| `searchProject`       | `query` (req), `maxResults`                      | Search codebase files for matching text, functions, or filenames. |
-| `queryDocuments`      | `query` (req), `limit`                           | Search the knowledge base for relevant documents.                 |
-| `getWorkspaceSummary` | _none_                                           | Retrieve current pending tasks, reminders, and profile state.     |
+Persistence is implemented using `better-sqlite3`. When `DATABASE_URL` is configured (e.g. `sqlite://./data/lavoro.db`), data survives restarts. If omitted in non-production environments, Lavoro falls back to in-memory mode with explicit startup warnings.
 
----
+Migrations live in `backend/src/db/migrations/` and run sequentially on startup:
 
-## 3. Resilient Fallback Architecture
+1. `001_create_users_and_auth.sql`: Users table with bcrypt password hashes.
+2. `002_create_sessions_tasks_reminders.sql`: Sessions, tasks, reminders, daily plans, chat messages.
+3. `003_create_rag_documents.sql`: Knowledge documents and embedding vectors.
+4. `004_create_jobs.sql`: Asynchronous background task queue items.
+5. `005_refresh_tokens.sql`: Refresh token family tracking, SHA-256 token hashes, expiration, and revocation timestamps.
 
-To ensure 100% offline usability, testability, and CI reliability without requiring a live `GEMINI_API_KEY`:
+### Refresh Token Rotation & Family Revocation
 
-```
-               Incoming Request
-                      │
-           ┌──────────┴──────────┐
-           ▼                     ▼
-   [GEMINI_API_KEY Set]   [No Key / Offline]
-           │                     │
-           ▼                     ▼
-     GeminiProvider        DemoProvider
-     (Native SDK)       (Deterministic Rules)
-           │                     │
-           └──────────┬──────────┘
-                      ▼
-             backend/src/ai/tools.js
-                 (executeTool)
-                      │
-                      ▼
-               Workspace Store
-```
-
-- **`GeminiProvider`**: Uses the official Google Generative AI SDK (`@google/generative-ai`) to execute live function-calling and multi-turn loops.
-- **`DemoProvider`**: Uses deterministic intent detection to parse user commands into tool invocations, executes the exact same `executeTool()` engine, and crafts contextual answers.
-- Both providers conform to identical interfaces (`runAgentLoop`, `streamAgentLoop`), allowing tests and benchmarks to run cleanly with zero external network dependencies.
+- **Storage**: Only SHA-256 hashes (`token_hash`) of refresh tokens are stored in the database.
+- **Login**: Issues a new token pair and assigns a unique `family_id`.
+- **Refresh**:
+    1. Hashes incoming token and looks up row.
+    2. If missing or expired: returns HTTP 401.
+    3. If already revoked (`revoked_at IS NOT NULL`): treats as token reuse attack, immediately revokes all tokens sharing the same `family_id`, and returns HTTP 401.
+    4. If valid: atomically revokes current token and issues a new token pair in the same `family_id`.
+- **Logout**: Revokes all tokens in the user's active family.
+- **Expired Row Cleanup**: Startup routine and hourly timers prune expired rows.
 
 ---
 
-## 4. Evaluation & Quality Assurance
+## 4. Security Architecture
 
-Lavoro includes a deterministic evaluation benchmark suite in `scripts/eval-agent.js`:
-
-- Evaluates 18 realistic user prompts across 6 distinct categories (Task Management, Reminders, Day Planning, Codebase Search, Knowledge Retrieval, and Conversational / No-Tool).
-- Asserts tool selection accuracy, parameter handling, and false-positive avoidance.
-- Produces a timestamped, checked-in evaluation report in `EVALS.md`.
-- Can be run at any time via:
-    ```bash
-    npm run eval
-    ```
-
----
-
-## 5. Persistence Layer & Migrations
-
-To support live production demos without requiring external database servers or complex cloud infrastructure, Lavoro implements an embedded SQLite persistence layer via `better-sqlite3`:
-
-```
-                           DATABASE_URL
-                                │
-                 ┌──────────────┴──────────────┐
-                 ▼                             ▼
-        [DATABASE_URL Set]           [DATABASE_URL Unset]
-                 │                             │
-                 ▼                             ▼
-       SQLite (better-sqlite3)         Ephemeral In-Memory
-         - WAL journal mode            - Explicit warning logged
-         - Foreign keys enabled        - Volatile Maps & Arrays
-         - Auto-applied migrations     - Fast isolated dev
-```
-
-### Database Schema & Migrations
-
-Database tables are provisioned via sequential, versioned SQL migrations in `backend/src/db/migrations/`:
-
-1. `001_create_users_and_auth.sql`: `users` (bcrypt-hashed credentials) and `refresh_tokens` (with atomic rotation and revocation).
-2. `002_create_sessions_tasks_reminders.sql`: `sessions`, `tasks`, `reminders`, `plans`, `messages` (chat history), and `memories`.
-3. `003_create_rag_documents.sql`: `rag_documents` (content, metadata, and 8-dimensional vector embeddings).
-4. `004_create_jobs.sql`: `jobs` (asynchronous background queue states and worker output payloads).
-
-Migrations are tracked in the `_migrations` table and run automatically upon database connection or via the standalone CLI command:
-
-```bash
-npm run migrate
-```
-
-### Restart Survival & Honesty Principle
-
-- When `DATABASE_URL` is provided (e.g. `sqlite://./data/lavoro.db`), all user entities, workspace tasks, reminders, daily plans, chat history, and background jobs persist across server reboots.
-- If `DATABASE_URL` is omitted, Lavoro transparently falls back to in-memory mode and explicitly logs:
-  `⚠️  DATABASE_URL is not set — falling back to ephemeral in-memory storage (data will vanish on restart). Set DATABASE_URL to enable real persistence (e.g., sqlite://./data/lavoro.db).`
+- **Path Traversal & Symlink Defense**:
+  The file inspection endpoints `/api/project/file` and `/api/project/search` resolve all paths via `path.resolve`, verify realpaths with `fs.realpath` to prevent symlink breakouts, reject null bytes (`%00`) and encoded traversals (`%2e%2e`), enforce a text-only extension whitelist, reject files exceeding 200 KB, block all sensitive files (`.env*`, `.key`, `.pem`, `id_rsa`), and require the `admin` role alongside `ENABLE_PROJECT_TOOLS=true`.
+- **Production Guardrails**:
+    - The server refuses to start in `NODE_ENV=production` if `JWT_SECRET` is unset or shorter than 32 characters.
+    - The session reset endpoint (`POST /api/reset`) is disabled in production (HTTP 403).
+    - Admin endpoints strictly require `requireRole(USER_ROLES.ADMIN)`.
+- **Client-Side XSS Elimination**:
+  The frontend UI uses strict DOM element construction (`document.createElement`, `element.textContent`, `replaceChildren`) for user and AI text, preventing DOM-based Cross-Site Scripting.
 
 ---
 
-## 6. Retrieval-Augmented Generation (RAG) Pipeline
+## 5. Complete API Route Reference
 
-Lavoro implements an embedded, production-grade RAG pipeline designed for grounded assistant responses without third-party vector database dependencies:
+### Authentication (`/api/auth`)
 
-```mermaid
-flowchart TD
-    Doc[Raw Document] --> Chunk[Sliding-Window Chunker<br/>500 chars / 100 overlap]
-    Chunk --> Chunks[Document Chunks + Metadata]
-    Chunks --> Embed[Gemini Neural Embedding<br/>gemini-embedding-001]
-    Embed --> SQLite[(SQLite rag_documents<br/>Embedding JSON + Metadata)]
+| Endpoint             | Method | Auth       | Description                                        |
+| :------------------- | :----- | :--------- | :------------------------------------------------- |
+| `/api/auth/register` | `POST` | Public     | Register new user (`email`, `password`, `name`)    |
+| `/api/auth/login`    | `POST` | Public     | Authenticate; returns access JWT and refresh token |
+| `/api/auth/refresh`  | `POST` | Public     | Rotates refresh token; returns new pair            |
+| `/api/auth/logout`   | `POST` | Token/Body | Revokes refresh token family                       |
+| `/api/auth/me`       | `GET`  | Bearer     | Returns current authenticated user record          |
 
-    Query[User Query / Tool Call] --> QueryEmbed[Query Neural Embedding]
-    QueryEmbed --> CosScan[In-Process Cosine Similarity Scan]
-    SQLite -.-> CosScan
-    CosScan --> TopK[Ranked Top-K Context Chunks]
-    TopK --> LLM[Gemini Agent Loop]
-```
+### Artificial Intelligence & Concierge (`/api/ai`)
 
-### Key Components
+| Endpoint                | Method | Auth     | Description                                        |
+| :---------------------- | :----- | :------- | :------------------------------------------------- |
+| `/api/ai/chat`          | `POST` | Optional | Synchronous agent turn with function calling       |
+| `/api/ai/stream`        | `POST` | Optional | Real-time Server-Sent Events (SSE) streaming       |
+| `/api/ai/modes`         | `GET`  | Public   | Returns available agent operational modes          |
+| `/api/ai/daily-summary` | `POST` | Optional | Generates executive summary and productivity score |
 
-1. **Neural Embeddings (`gemini-embedding-001`)**:
-    - Generates 3072-dimensional dense semantic vectors using Google Generative AI's neural embedding model.
-    - Provides an offline, deterministic fallback generator for CI test runners where `GEMINI_API_KEY` is not present.
+### Workspace & Productivity (`/api`)
 
-2. **Recursive Natural Boundary Chunking**:
-    - Documents longer than 500 characters are partitioned into overlapping windows (100-character overlap) along paragraph (`\n\n`), sentence (`. `), and word boundaries.
-    - Chunks inherit parent metadata alongside `parentDocId`, `chunkIndex`, and `totalChunks` tracking.
+| Endpoint                 | Method | Auth     | Description                                          |
+| :----------------------- | :----- | :------- | :--------------------------------------------------- |
+| `/api/tasks`             | `GET`  | Session  | List active and completed tasks                      |
+| `/api/tasks`             | `POST` | Session  | Create task (`title`, `priority`, `due`, `category`) |
+| `/api/reminders`         | `GET`  | Session  | List scheduled reminder alerts                       |
+| `/api/reminders`         | `POST` | Session  | Schedule reminder alert (`title`, `when`)            |
+| `/api/plans`             | `GET`  | Session  | Retrieve daily time-blocked schedule                 |
+| `/api/plans`             | `POST` | Session  | Store generated daily time blocks                    |
+| `/api/conversations`     | `GET`  | Session  | Fetch conversational message history                 |
+| `/api/profile`           | `GET`  | Session  | Retrieve active user profile                         |
+| `/api/profile`           | `POST` | Session  | Update user profile preferences                      |
+| `/api/dashboard/summary` | `GET`  | Session  | Cached dashboard productivity metrics                |
+| `/api/reset`             | `POST` | Dev Only | Clears current user session (disabled in prod)       |
 
-3. **In-Process Cosine Similarity Scan**:
-    - Embeddings are stored as JSON arrays directly in the `rag_documents` table in SQLite.
-    - At query time, the system computes cosine similarity between the query vector and candidate chunk vectors in-process:
-      $$\text{sim}(\vec{u}, \vec{v}) = \frac{\vec{u} \cdot \vec{v}}{\|\vec{u}\| \|\vec{v}\|}$$
-    - **Explainable Architectural Choice**: At personal and executive team scale (<50,000 chunks), in-memory/in-process vector comparison takes <5ms. Operating an external dedicated vector database (such as Pinecone, Qdrant, or Milvus) introduces operational maintenance, network round trips, and failure modes that are unnecessary at this data scale.
+### Knowledge & Vector Retrieval (`/api/rag`)
+
+| Endpoint             | Method | Auth    | Description                                          |
+| :------------------- | :----- | :------ | :--------------------------------------------------- |
+| `/api/rag/index`     | `POST` | Session | Ingest and chunk text documents into vector store    |
+| `/api/rag/query`     | `POST` | Session | Cosine similarity semantic search over indexed notes |
+| `/api/rag/documents` | `GET`  | Session | List indexed document summaries                      |
+
+### Workspace File Tools (`/api/project` — Admin Only)
+
+| Endpoint                 | Method | Auth  | Description                                     |
+| :----------------------- | :----- | :---- | :---------------------------------------------- |
+| `/api/project/file`      | `GET`  | Admin | Safe read of sandboxed text file ($\le 200$ KB) |
+| `/api/project/search`    | `GET`  | Admin | Search codebase files for matching strings      |
+| `/api/project/structure` | `GET`  | Admin | Hierarchical directory tree inspection          |
+
+### System & Operations
+
+| Endpoint            | Method | Auth    | Description                                |
+| :------------------ | :----- | :------ | :----------------------------------------- |
+| `/api/health`       | `GET`  | Public  | Health status, uptime, and active AI model |
+| `/api/docs`         | `GET`  | Public  | Interactive Swagger API documentation      |
+| `/api/openapi.json` | `GET`  | Public  | OpenAPI 3.0 specification definition       |
+| `/api/jobs`         | `POST` | Session | Enqueue background task                    |
+| `/api/jobs/:id`     | `GET`  | Session | Check background task execution status     |
