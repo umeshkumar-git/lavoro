@@ -6,6 +6,7 @@ const config = require("../../backend/src/config");
 const {
 	clearUsers,
 	createUser,
+	findByEmail,
 } = require("../../backend/src/repositories/userRepository");
 const {
 	clearRefreshTokens,
@@ -13,6 +14,8 @@ const {
 	loginUser,
 	rotateRefreshToken,
 	verifyToken,
+	revokeRefreshTokenFamily,
+	hashToken,
 } = require("../../backend/src/services/authService");
 
 const TEST_USER = {
@@ -109,7 +112,7 @@ test("verifyToken validates JWT signatures and rejects tampered or expired token
 	);
 });
 
-test("rotateRefreshToken performs atomic token rotation and revokes previous tokens", async () => {
+test("rotateRefreshToken performs atomic token rotation and stores SHA-256 hash", async () => {
 	const loginResult = await loginUser({
 		email: TEST_USER.email,
 		password: TEST_USER.password,
@@ -120,16 +123,6 @@ test("rotateRefreshToken performs atomic token rotation and revokes previous tok
 	const newTokens = rotateRefreshToken(oldRefreshToken);
 	assert.ok(newTokens.refreshToken);
 	assert.notEqual(newTokens.refreshToken, oldRefreshToken);
-
-	// Attempting to re-use the old refresh token MUST fail with 401
-	assert.throws(
-		() => rotateRefreshToken(oldRefreshToken),
-		(err) => {
-			assert.equal(err.statusCode, 401);
-			assert.equal(err.message, "Refresh token is not recognized.");
-			return true;
-		},
-	);
 
 	// Supplying an access token to refresh route MUST fail with 401
 	assert.throws(
@@ -142,7 +135,91 @@ test("rotateRefreshToken performs atomic token rotation and revokes previous tok
 	);
 });
 
+test("refresh token reuse revokes the whole family and rejects old token", async () => {
+	const loginResult = await loginUser({
+		email: TEST_USER.email,
+		password: TEST_USER.password,
+	});
+	const token1 = loginResult.tokens.refreshToken;
+
+	// Rotate token1 -> token2
+	const pair2 = rotateRefreshToken(token1);
+	const token2 = pair2.refreshToken;
+
+	// Attempting to reuse already-revoked token1 must trigger reuse detection and 401
+	assert.throws(
+		() => rotateRefreshToken(token1),
+		(err) => {
+			assert.equal(err.statusCode, 401);
+			assert.match(err.message, /reuse detected/i);
+			return true;
+		},
+	);
+
+	// Because reuse was detected, token2 from the same family must NOW ALSO be revoked!
+	assert.throws(
+		() => rotateRefreshToken(token2),
+		(err) => {
+			assert.equal(err.statusCode, 401);
+			assert.match(err.message, /reuse detected/i);
+			return true;
+		},
+	);
+});
+
+test("logout revokes the whole family and invalidates the token", async () => {
+	const loginResult = await loginUser({
+		email: TEST_USER.email,
+		password: TEST_USER.password,
+	});
+	const token = loginResult.tokens.refreshToken;
+
+	const revoked = revokeRefreshTokenFamily(token);
+	assert.equal(revoked, true);
+
+	// Subsequent rotation attempt on logged-out token must fail with 401
+	assert.throws(
+		() => rotateRefreshToken(token),
+		(err) => {
+			assert.equal(err.statusCode, 401);
+			assert.match(err.message, /reuse detected/i);
+			return true;
+		},
+	);
+});
+
+test("expired refresh tokens are rejected with 401", async () => {
+	const { getDb } = require("../../backend/src/db");
+	const db = getDb();
+
+	const loginResult = await loginUser({
+		email: TEST_USER.email,
+		password: TEST_USER.password,
+	});
+	const token = loginResult.tokens.refreshToken;
+	const tokenHash = hashToken(token);
+
+	// Artificially set expiration to past
+	const past = new Date(Date.now() - 60000).toISOString();
+	db.prepare("UPDATE refresh_tokens SET expires_at = ? WHERE token_hash = ?").run(
+		past,
+		tokenHash,
+	);
+
+	assert.throws(
+		() => rotateRefreshToken(token),
+		(err) => {
+			assert.equal(err.statusCode, 401);
+			assert.match(err.message, /expired/i);
+			return true;
+		},
+	);
+});
+
 test("getUserFromToken returns user record for valid tokens", async () => {
+	if (!findByEmail(TEST_USER.email)) {
+		await createUser(TEST_USER);
+	}
 	const loginResult = await loginUser({
 		email: TEST_USER.email,
 		password: TEST_USER.password,

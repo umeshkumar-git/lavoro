@@ -17,9 +17,20 @@ let _hasLoggedFallback = false;
  * @param {string} [url]
  * @returns {string|null} Resolved file path, ":memory:", or null if unset
  */
+function isTestEnv() {
+	return (
+		process.env.NODE_ENV === "test" ||
+		process.argv.some((arg) => String(arg).includes("test")) ||
+		process.execArgv.includes("--test")
+	);
+}
+
 function resolveDbPath(url) {
+	if (url === null) return null;
 	const raw = url || process.env.DATABASE_URL || process.env.SQLITE_PATH;
-	if (!raw) return null;
+	if (!raw) {
+		return isTestEnv() ? ":memory:" : path.resolve(__dirname, "../../../data/lavoro.db");
+	}
 
 	const trimmed = raw.trim();
 	if (!trimmed) return null;

@@ -15,6 +15,7 @@ const {
 	loginUser,
 	rotateRefreshToken,
 	clearRefreshTokens,
+	hashToken,
 } = require("../backend/src/services/authService");
 const {
 	getSession,
@@ -96,8 +97,8 @@ test("database initialization creates all required tables and migration records"
 	const migrations = db.prepare("SELECT name FROM _migrations").all();
 	assert.equal(
 		migrations.length,
-		4,
-		"all 4 migrations should be recorded as applied",
+		5,
+		"all 5 migrations should be recorded as applied",
 	);
 });
 
@@ -201,7 +202,7 @@ test("sessions, tasks, reminders, plans, and messages persist across simulated r
 	assert.equal(conversation[1].content, "Yes, because all state is persisted in SQLite.");
 });
 
-test("refresh tokens are stored in SQLite and support atomic rotation", async () => {
+test("refresh tokens are stored in SQLite and support atomic rotation and restart survival", async () => {
 	const email = "token-user@example.com";
 	const password = "token-password-456";
 
@@ -219,32 +220,49 @@ test("refresh tokens are stored in SQLite and support atomic rotation", async ()
 	const db = getDb();
 
 	const storedRow = db
-		.prepare("SELECT * FROM refresh_tokens WHERE token = ?")
-		.get(initialRefreshToken);
-	assert.ok(storedRow, "refresh token should be in refresh_tokens table");
+		.prepare("SELECT * FROM refresh_tokens WHERE token_hash = ?")
+		.get(hashToken(initialRefreshToken));
+	assert.ok(storedRow, "refresh token hash should be in refresh_tokens table");
 	assert.equal(storedRow.user_id, loginResult.user.id);
+	assert.ok(storedRow.family_id, "family_id should be assigned");
+	assert.equal(storedRow.revoked_at, null);
 
 	// Rotate the refresh token
 	const nextTokens = rotateRefreshToken(initialRefreshToken);
 	assert.ok(nextTokens.refreshToken);
 	assert.notEqual(nextTokens.refreshToken, initialRefreshToken);
 
-	// Old token should be deleted
+	// Old token should now be marked revoked
 	const oldRow = db
-		.prepare("SELECT * FROM refresh_tokens WHERE token = ?")
-		.get(initialRefreshToken);
-	assert.equal(oldRow, undefined, "old token should be removed from database");
+		.prepare("SELECT * FROM refresh_tokens WHERE token_hash = ?")
+		.get(hashToken(initialRefreshToken));
+	assert.ok(oldRow.revoked_at, "old token should be marked revoked");
 
-	// New token should be present
+	// New token should be present in the same family
 	const newRow = db
-		.prepare("SELECT * FROM refresh_tokens WHERE token = ?")
-		.get(nextTokens.refreshToken);
+		.prepare("SELECT * FROM refresh_tokens WHERE token_hash = ?")
+		.get(hashToken(nextTokens.refreshToken));
 	assert.ok(newRow, "new rotated token should exist in database");
+	assert.equal(newRow.family_id, storedRow.family_id, "family_id should be preserved across rotation");
+	assert.equal(newRow.revoked_at, null);
 
-	// Re-using old token must fail
+	// Simulate server restart: close database and re-open file-based database
+	closeDatabase();
+	const reopenedDb = initDatabase({
+		url: `sqlite://${TEST_DB_PATH}`,
+		force: true,
+	});
+	assert.ok(reopenedDb, "database should successfully re-open after simulated restart");
+
+	// Token rotation continues to work seamlessly across restart
+	const postRestartPair = rotateRefreshToken(nextTokens.refreshToken);
+	assert.ok(postRestartPair.refreshToken);
+	assert.notEqual(postRestartPair.refreshToken, nextTokens.refreshToken);
+
+	// Re-using old token must fail with reuse detection
 	assert.throws(
 		() => rotateRefreshToken(initialRefreshToken),
-		/Refresh token is not recognized/,
+		/reuse detected/i,
 	);
 });
 

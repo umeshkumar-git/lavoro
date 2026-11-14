@@ -40,7 +40,7 @@ async function createUser({ id, email, password, name, role }) {
 	const db = getDb();
 	if (db) {
 		db.prepare(`
-			INSERT INTO users (id, email, password, name, role, created_at, updated_at)
+			INSERT OR REPLACE INTO users (id, email, password, name, role, created_at, updated_at)
 			VALUES (@id, @email, @password, @name, @role, @createdAt, @createdAt)
 		`).run({
 			id: user.id,

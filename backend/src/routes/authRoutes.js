@@ -3,7 +3,7 @@ const { loginSchema, refreshTokenSchema } = require("../shared/schemas");
 const { validateBody } = require("../middleware/validation");
 const { authRateLimiter } = require("../middleware/rateLimit");
 const { authenticate } = require("../middleware/auth");
-const { loginUser, rotateRefreshToken, getUserFromToken } = require("../services/authService");
+const { loginUser, rotateRefreshToken, getUserFromToken, revokeRefreshTokenFamily } = require("../services/authService");
 
 const router = express.Router();
 
@@ -27,6 +27,18 @@ router.post("/refresh", validateBody(refreshTokenSchema), (req, res) => {
 		return res.status(error.statusCode || 500).json({
 			success: false,
 			message: error.message || "Unable to refresh session.",
+		});
+	}
+});
+
+router.post("/logout", validateBody(refreshTokenSchema), (req, res) => {
+	try {
+		revokeRefreshTokenFamily(req.body.refreshToken);
+		return res.json({ success: true, message: "Logged out successfully." });
+	} catch (error) {
+		return res.status(error.statusCode || 500).json({
+			success: false,
+			message: error.message || "Unable to log out.",
 		});
 	}
 });

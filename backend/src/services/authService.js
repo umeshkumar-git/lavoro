@@ -1,14 +1,24 @@
-const { randomUUID } = require("node:crypto");
+const crypto = require("node:crypto");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const config = require("../config");
 const { getDb } = require("../db");
 const { findByEmail, findById } = require("../repositories/userRepository");
 
-/**
- * In-memory fallback map used only when DATABASE_URL is unset.
- */
-const refreshTokens = new Map();
+function hashToken(token) {
+	return crypto.createHash("sha256").update(String(token)).digest("hex");
+}
+
+function getRequiredDb() {
+	const db = getDb();
+	if (!db) {
+		throw Object.assign(
+			new Error("Database connection is not available for refresh token operations."),
+			{ statusCode: 500 },
+		);
+	}
+	return db;
+}
 
 function generateTokenPair(user) {
 	const payload = {
@@ -21,7 +31,7 @@ function generateTokenPair(user) {
 		expiresIn: config.jwt.accessTtl,
 	});
 	const refreshToken = jwt.sign(
-		{ ...payload, type: "refresh", jti: randomUUID() },
+		{ ...payload, type: "refresh", jti: crypto.randomUUID() },
 		config.jwt.secret,
 		{ expiresIn: config.jwt.refreshTtl },
 	);
@@ -61,19 +71,22 @@ async function loginUser({ email, password }) {
 	}
 
 	const tokens = generateTokenPair(user);
-	const db = getDb();
+	const db = getRequiredDb();
 
-	if (db) {
-		db.prepare(`
-			INSERT OR REPLACE INTO refresh_tokens (token, user_id, issued_at, expires_at)
-			VALUES (?, ?, ?, ?)
-		`).run(tokens.refreshToken, user.id, Date.now(), null);
-	} else {
-		refreshTokens.set(tokens.refreshToken, {
-			userId: user.id,
-			issuedAt: Date.now(),
-		});
-	}
+	const familyId = crypto.randomUUID();
+	const tokenId = crypto.randomUUID();
+	const tokenHash = hashToken(tokens.refreshToken);
+	const decoded = jwt.decode(tokens.refreshToken);
+	const expiresAt =
+		decoded && decoded.exp
+			? new Date(decoded.exp * 1000).toISOString()
+			: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+	const createdAt = new Date().toISOString();
+
+	db.prepare(`
+		INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, expires_at, revoked_at, created_at)
+		VALUES (?, ?, ?, ?, ?, NULL, ?)
+	`).run(tokenId, user.id, tokenHash, familyId, expiresAt, createdAt);
 
 	return {
 		user: {
@@ -94,30 +107,39 @@ function rotateRefreshToken(refreshToken) {
 		});
 	}
 
-	const db = getDb();
-	let tokenValid = false;
+	const db = getRequiredDb();
+	const tokenHash = hashToken(refreshToken);
 
-	if (db) {
-		const row = db
-			.prepare("SELECT * FROM refresh_tokens WHERE token = ?")
-			.get(refreshToken);
-		if (row && row.user_id === payload.sub) {
-			tokenValid = true;
-		}
-	} else {
-		const storedToken = refreshTokens.get(refreshToken);
-		if (storedToken && storedToken.userId === payload.sub) {
-			tokenValid = true;
-		}
-	}
+	const row = db
+		.prepare("SELECT * FROM refresh_tokens WHERE token_hash = ?")
+		.get(tokenHash);
 
-	if (!tokenValid) {
+	if (!row) {
 		throw Object.assign(new Error("Refresh token is not recognized."), {
 			statusCode: 401,
 		});
 	}
 
-	const user = findById(payload.sub);
+	if (row.revoked_at !== null) {
+		db.prepare(`
+			UPDATE refresh_tokens
+			SET revoked_at = ?
+			WHERE family_id = ? AND revoked_at IS NULL
+		`).run(new Date().toISOString(), row.family_id);
+
+		throw Object.assign(
+			new Error("Refresh token reuse detected. All sessions in this family have been revoked."),
+			{ statusCode: 401 },
+		);
+	}
+
+	if (new Date(row.expires_at).getTime() <= Date.now()) {
+		throw Object.assign(new Error("Refresh token has expired."), {
+			statusCode: 401,
+		});
+	}
+
+	const user = findById(row.user_id);
 	if (!user) {
 		throw Object.assign(new Error("User no longer exists."), {
 			statusCode: 401,
@@ -125,25 +147,82 @@ function rotateRefreshToken(refreshToken) {
 	}
 
 	const nextPair = generateTokenPair(user);
+	const nextDecoded = jwt.decode(nextPair.refreshToken);
+	const nextExpiresAt =
+		nextDecoded && nextDecoded.exp
+			? new Date(nextDecoded.exp * 1000).toISOString()
+			: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+	const nextTokenHash = hashToken(nextPair.refreshToken);
+	const now = new Date().toISOString();
 
-	if (db) {
-		const rotateTx = db.transaction(() => {
-			db.prepare("DELETE FROM refresh_tokens WHERE token = ?").run(refreshToken);
-			db.prepare(`
-				INSERT INTO refresh_tokens (token, user_id, issued_at, expires_at)
-				VALUES (?, ?, ?, ?)
-			`).run(nextPair.refreshToken, user.id, Date.now(), null);
-		});
-		rotateTx();
-	} else {
-		refreshTokens.delete(refreshToken);
-		refreshTokens.set(nextPair.refreshToken, {
-			userId: user.id,
-			issuedAt: Date.now(),
-		});
-	}
+	const rotateTx = db.transaction(() => {
+		db.prepare(`
+			UPDATE refresh_tokens
+			SET revoked_at = ?
+			WHERE id = ?
+		`).run(now, row.id);
+
+		db.prepare(`
+			INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, expires_at, revoked_at, created_at)
+			VALUES (?, ?, ?, ?, ?, NULL, ?)
+		`).run(crypto.randomUUID(), user.id, nextTokenHash, row.family_id, nextExpiresAt, now);
+	});
+	rotateTx();
 
 	return nextPair;
+}
+
+function revokeRefreshTokenFamily(refreshToken) {
+	if (!refreshToken) return false;
+	try {
+		const db = getRequiredDb();
+		const tokenHash = hashToken(refreshToken);
+		const row = db
+			.prepare("SELECT * FROM refresh_tokens WHERE token_hash = ?")
+			.get(tokenHash);
+
+		if (!row) {
+			return false;
+		}
+
+		db.prepare(`
+			UPDATE refresh_tokens
+			SET revoked_at = ?
+			WHERE family_id = ? AND revoked_at IS NULL
+		`).run(new Date().toISOString(), row.family_id);
+
+		return true;
+	} catch (_) {
+		return false;
+	}
+}
+
+function cleanupExpiredTokens() {
+	const db = getDb();
+	if (!db) return 0;
+	try {
+		const now = new Date().toISOString();
+		const info = db
+			.prepare("DELETE FROM refresh_tokens WHERE expires_at <= ?")
+			.run(now);
+		return info.changes;
+	} catch (_) {
+		return 0;
+	}
+}
+
+try {
+	cleanupExpiredTokens();
+} catch (_) {}
+
+const cleanupInterval = setInterval(() => {
+	try {
+		cleanupExpiredTokens();
+	} catch (_) {}
+}, 60 * 60 * 1000);
+
+if (cleanupInterval.unref) {
+	cleanupInterval.unref();
 }
 
 function getUserFromToken(token) {
@@ -156,14 +235,15 @@ function clearRefreshTokens() {
 	if (db) {
 		db.prepare("DELETE FROM refresh_tokens").run();
 	}
-	refreshTokens.clear();
 }
 
 module.exports = {
+	cleanupExpiredTokens,
 	clearRefreshTokens,
 	getUserFromToken,
+	hashToken,
 	loginUser,
-	refreshTokens,
+	revokeRefreshTokenFamily,
 	rotateRefreshToken,
 	verifyToken,
 };
