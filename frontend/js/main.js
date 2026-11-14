@@ -151,11 +151,17 @@ export function renderCurrentView() {
 				`Break down this task into 3-4 concrete steps: "${title}"`,
 			);
 		},
+		onAiReply: (from, subject) => {
+			setMode("email");
+			dispatchChatPrompt(
+				`Draft a concise, professional reply to ${from} regarding: "${subject}"`,
+			);
+		},
 	};
 	if (appState.view === "tasks") renderTasksView(callbacks);
 	else if (appState.view === "reminders") renderRemindersView(callbacks);
-	else if (appState.view === "planner") renderPlannerView();
-	else if (appState.view === "briefing") renderBriefingView();
+	else if (appState.view === "planner") renderPlannerView(callbacks);
+	else if (appState.view === "briefing") renderBriefingView(callbacks);
 	else if (appState.view === "knowledge") renderKnowledgeView();
 	else if (appState.view === "conversations") renderConversationsView();
 	else if (appState.view === "dashboard") renderDashboardView();
@@ -435,8 +441,8 @@ function bindGlobalEvents() {
 
 	on("refreshBriefingBtn", "click", async () => {
 		await loadPlannerData();
-		renderBriefingView();
-		showToast("Briefing refreshed.");
+		renderCurrentView();
+		showToast("Briefing refreshed with live weather.");
 	});
 	on("askAiBriefingBtn", "click", () => {
 		setMode("briefing");

@@ -1739,6 +1739,54 @@ select:focus-visible {
 	border-radius: var(--radius-full);
 }
 
+.badge-active {
+	background-color: rgba(79, 70, 229, 0.12) !important;
+	color: var(--accent) !important;
+	font-weight: 600 !important;
+}
+
+.timeline-block.current-block {
+	border-left-color: #10b981;
+	background-color: rgba(16, 185, 129, 0.08);
+}
+
+.briefing-email-card {
+	padding: 10px 14px;
+	border-radius: var(--radius-md);
+	background-color: var(--surface-subtle);
+	border: 1px solid var(--border-subtle);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-bottom: 8px;
+}
+
+.briefing-email-meta {
+	font-size: 0.78rem;
+	color: var(--text-secondary);
+	margin-top: 2px;
+}
+
+.briefing-email-actions {
+	display: flex;
+	gap: 6px;
+	flex-shrink: 0;
+}
+
+.briefing-task-row,
+.briefing-sched-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 8px 10px;
+	border-radius: var(--radius-sm);
+	background-color: var(--surface-subtle);
+	margin-bottom: 6px;
+	font-size: 0.88rem;
+}
+
 /* ==========================================================================
    VIEW: Knowledge / RAG
    ========================================================================== */

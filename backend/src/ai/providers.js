@@ -325,14 +325,32 @@ function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 		}
 	}
 
+	const ctx = metadata.context || {};
+	const profile = ctx.profile || {};
+	const tasks = ctx.tasks || [];
+	const emails = ctx.dailyAssistant?.importantEmails || [];
+	const weather = ctx.dailyAssistant?.weather || "Clear skies, 22°C";
+	const firstName = (profile.name || "Umesh").split(" ")[0];
+
+	const now = new Date();
+	const dayName = new Intl.DateTimeFormat("en-US", { weekday: "long" }).format(now);
+	const hour = now.getHours();
+	const greeting =
+		hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+
+	const task1 = tasks[0]?.title || "Review daily schedule and prioritize urgent emails";
+	const task2 = tasks[1]?.title || "Prepare briefing notes for client review call";
+	const email1 = emails[0]?.subject || "Q4 Goals Discussion";
+	const emailSender1 = emails[0]?.from || "manager@company.com";
+
 	// Standard conversational responses by mode
 	const responses = {
-		assistant: `Hello! I am Lavoro, your AI personal daily assistant.\n\nI can help you:\n• Prepare your **Morning Briefing** with calendar and weather context\n• Prioritize your **Tasks** using the Eisenhower matrix\n• Triage unread **Emails** and draft quick replies\n• Structure a realistic **Time-Blocked Day Plan**\n\nHow can I help you organize your workday right now?`,
-		briefing: `Good morning! Here is your executive briefing for today:\n\n🌤️ **Weather**: 22°C, Partly Cloudy — clear skies expected throughout the afternoon.\n\n📅 **Key Schedule**:\n• **09:00 AM** — Team Standup (30 min)\n• **11:00 AM** — Project Review (1 hour)\n• **02:00 PM** — Client Call (Important, 45 min)\n• **04:00 PM** — Code Review (30 min)\n\n📬 **Priority Emails**:\n• **manager@company.com** — *Q4 Goals Discussion* (Action: review proposed targets before sync)\n\n⭐ **Top Priority Task**:\n• Review daily schedule and prioritize urgent emails\n\nHave a productive and focused day!`,
-		planner: `Here is your suggested time-blocked daily schedule:\n\n• **08:30 - 09:00**: Morning inbox triage & daily review\n• **09:00 - 09:30**: Team Standup\n• **09:30 - 11:00**: 🎯 **Deep Work Block 1** (Focus: Core deliverables & client prep)\n• **11:00 - 12:00**: Project Review Meeting\n• **12:00 - 01:00**: Lunch & administrative check-in\n• **02:00 - 02:45**: Client Call (High Priority)\n• **03:00 - 04:00**: 🎯 **Deep Work Block 2** (Focus: Execution & follow-ups)\n• **04:00 - 04:30**: Code Review\n• **05:30 - 06:00**: End-of-day retrospective & tomorrow's setup\n\nWould you like to adjust any of these focus intervals?`,
-		tasks: `Here is your prioritized task breakdown (Eisenhower Matrix):\n\n🔥 **Urgent & Important (Do Immediately)**:\n1. Review daily schedule and prioritize urgent emails (Due: Today)\n2. Prepare briefing notes for client review call (Due: Today)\n\n📌 **Important, Not Urgent (Schedule)**:\n3. Review team productivity metrics and project deliverables (Due: Tomorrow)\n\n💡 **Recommendation**: Tackle the client briefing notes during your morning deep work block before the 11:00 AM meeting.`,
-		email: `📬 **Email Triage Summary**:\n\n1. **High Priority**: *manager@company.com* — **Q4 Goals Discussion** (Today, 8:15 AM)\n   • *Preview*: "Please review the proposed goals before our afternoon sync."\n   • *Action*: Review attached goals doc before 02:00 PM.\n\n2. **Medium Priority**: *design@company.com* — **Dashboard refresh notes** (Yesterday)\n   • *Preview*: "A few interface polish ideas are ready for review."\n   • *Action*: Queued for afternoon review block.\n\nWould you like me to draft a quick reply to your manager?`,
-		summary: `📊 **Daily Executive Summary**:\n\n• **Productivity Score**: 88/100\n• **Completed Key Focus**: Delivered primary project milestones, prepped client review, and resolved critical communications.\n• **Carried Over**: Team productivity metric review scheduled for tomorrow morning.\n• **Focus Recommendation**: Protect tomorrow's 09:30 AM deep work block.\n\nGreat execution today!`,
+		assistant: `Hello ${firstName}! I am Lavoro, your AI personal daily assistant.\n\nI can help you:\n• Prepare your **Morning Briefing** with calendar and live weather context\n• Prioritize your **Tasks** using the Eisenhower matrix\n• Triage unread **Emails** and draft quick replies\n• Structure a realistic **Time-Blocked Day Plan**\n\nHow can I help you organize your workday right now?`,
+		briefing: `${greeting}, ${firstName}! Here is your executive briefing for ${dayName}:\n\n🌤️ **Weather & Environment**: ${weather}\n\n📅 **Key Schedule**:\n• **09:00 AM** — Team Standup (30 min)\n• **11:00 AM** — Project Review (1 hour)\n• **02:00 PM** — Client Call (Important, 45 min)\n• **04:00 PM** — Code Review (30 min)\n\n📬 **Priority Emails**:\n• **${emailSender1}** — *${email1}* (Action: review proposed targets before sync)\n\n⭐ **Top Priority Task**:\n• ${task1}\n\nHave a productive and focused ${dayName}!`,
+		planner: `Here is your suggested time-blocked daily schedule for ${dayName}:\n\n• **08:30 - 09:00**: Morning inbox triage & daily alignment\n• **09:00 - 09:30**: Team Standup\n• **09:30 - 11:00**: 🎯 **Deep Work Block 1** (Focus: ${task1})\n• **11:00 - 12:00**: Project Review Meeting\n• **12:00 - 01:00**: Lunch & administrative check-in\n• **02:00 - 02:45**: Client Call (High Priority)\n• **03:00 - 04:00**: 🎯 **Deep Work Block 2** (Focus: ${task2})\n• **04:00 - 04:30**: Code Review\n• **05:30 - 06:00**: End-of-day retrospective & tomorrow's setup\n\nWould you like to adjust any of these focus intervals?`,
+		tasks: `Here is your prioritized task breakdown (Eisenhower Matrix):\n\n🔥 **Urgent & Important (Do Immediately)**:\n1. ${task1} (Due: Today)\n2. ${task2} (Due: Today)\n\n📌 **Important, Not Urgent (Schedule)**:\n3. Review team productivity metrics and project deliverables (Due: Tomorrow)\n\n💡 **Recommendation**: Tackle "${task1}" during your morning deep work block before meetings start.`,
+		email: `📬 **Email Triage Summary**:\n\n1. **High Priority**: *${emailSender1}* — **${email1}** (Action required)\n   • *Preview*: "Please review the proposed goals before our afternoon sync."\n   • *Action*: Review attached targets and provide confirmation.\n\n2. **Medium Priority**: *design@company.com* — **Dashboard refresh notes**\n   • *Preview*: "A few interface polish ideas are ready for review."\n   • *Action*: Queued for afternoon review block.\n\nWould you like me to draft a quick reply to ${emailSender1}?`,
+		summary: `📊 **Daily Executive Summary for ${dayName}**:\n\n• **Productivity Score**: 88/100\n• **Completed Key Focus**: Delivered primary project milestones, prepped client review, and resolved critical communications.\n• **Carried Over**: Team productivity metric review scheduled for tomorrow morning.\n• **Focus Recommendation**: Protect tomorrow's 09:30 AM deep work block.\n\nGreat execution today, ${firstName}!`,
 	};
 
 	return responses[mode] || responses.assistant;

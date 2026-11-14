@@ -33,11 +33,24 @@ Security and truthfulness rules:
 
 function buildDeveloperInstructions(mode, context) {
 	const profile = context.profile || {};
+	const tz = profile.timezone || "Asia/Kolkata";
+	let formattedNow;
+	try {
+		formattedNow = new Intl.DateTimeFormat("en-US", {
+			dateStyle: "full",
+			timeStyle: "short",
+			timeZone: tz,
+		}).format(new Date());
+	} catch {
+		formattedNow = new Date().toUTCString();
+	}
+
 	return `Current Mode: ${mode.label}
 Mode Objective: ${mode.description}
 Response Strategy: ${mode.responseGuide}
 User Role: ${profile.role || "Professional"}
-Timezone: ${profile.timezone || "Asia/Kolkata"}
+Timezone: ${tz}
+Current Wall-Clock Time: ${formattedNow}
 Working Hours: ${profile.workingHours || "09:00 - 18:00"}
 User Daily Goal: ${profile.goal || "Execute daily priorities efficiently"}
 Summary Style: ${profile.preferredSummaryStyle || "concise"}

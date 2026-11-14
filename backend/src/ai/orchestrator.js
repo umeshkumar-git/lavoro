@@ -160,7 +160,12 @@ class AIOrchestrator {
 			mode,
 			projectRoot: process.cwd(),
 			prompt: buildPrompt({ message, context }),
-			metadata: { mode, message, sessionId: request.sessionId },
+			metadata: {
+				mode,
+				message,
+				sessionId: request.sessionId,
+				context,
+			},
 		};
 	}
 
