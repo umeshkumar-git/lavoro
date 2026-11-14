@@ -2,11 +2,18 @@ const path = require("path");
 
 function requireJwtSecret() {
 	const secret = process.env.JWT_SECRET;
-	if (secret) return secret;
 
 	if (process.env.NODE_ENV === "production") {
-		throw new Error("JWT_SECRET must be set in production.");
+		if (!secret) {
+			throw new Error("JWT_SECRET must be set in production.");
+		}
+		if (secret.length < 32) {
+			throw new Error("JWT_SECRET must be at least 32 characters long in production.");
+		}
+		return secret;
 	}
+
+	if (secret) return secret;
 
 	console.warn(
 		"⚠️  JWT_SECRET not set — using an insecure dev-only fallback.",
@@ -42,5 +49,7 @@ const config = {
 		"https://api.lavoro.umeshshah.in",
 	]),
 };
+
+config.requireJwtSecret = requireJwtSecret;
 
 module.exports = config;
