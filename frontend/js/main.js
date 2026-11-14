@@ -11,9 +11,11 @@ import {
 	handleSaveProfile,
 	initAuth,
 	loadProfile,
+	populateProfileForm,
 	updateGreetingHeading,
 } from "./auth.js";
 import {
+	autoGrowTextarea,
 	closeModeMenu,
 	handleFileUpload,
 	loadModes,
@@ -75,15 +77,14 @@ export function closeModal(id) {
 }
 
 export function showToast(message) {
-	const toast = document.getElementById("toastNotification");
-	if (!toast) return;
-	toast.textContent = message;
-	toast.hidden = false;
-	toast.classList.add("visible");
-	clearTimeout(toast._timer);
-	toast._timer = setTimeout(() => {
-		toast.classList.remove("visible");
-		toast.hidden = true;
+	const container = document.getElementById("toastContainer");
+	if (!container) return;
+	const toast = el("div", "toast", message);
+	container.appendChild(toast);
+	requestAnimationFrame(() => toast.classList.add("show"));
+	setTimeout(() => {
+		toast.classList.remove("show");
+		setTimeout(() => toast.remove(), 250);
 	}, 3200);
 }
 
@@ -103,12 +104,17 @@ export function setView(viewName) {
 	document
 		.querySelectorAll(".mobile-nav-btn")
 		.forEach((b) => b.classList.toggle("active", b.dataset.view === viewName));
-	document
-		.querySelectorAll(".view-section")
-		.forEach((s) => (s.hidden = s.id !== `view-${viewName}`));
+
+	const targetId = `view${viewName.charAt(0).toUpperCase()}${viewName.slice(1)}`;
+	document.querySelectorAll(".view-pane").forEach((s) => {
+		const match = s.id.toLowerCase() === targetId.toLowerCase();
+		s.hidden = !match;
+		s.classList.toggle("active", match);
+	});
+
 	const titles = {
 		assistant: "Assistant Concierge",
-		tasks: "Task Management",
+		tasks: "Tasks & Priorities",
 		planner: "Daily Time-Blocking",
 		reminders: "Alerts & Reminders",
 		briefing: "Executive Morning Briefing",
@@ -116,9 +122,24 @@ export function setView(viewName) {
 		conversations: "Conversation History",
 		dashboard: "Productivity Metrics",
 	};
-	const titleEl = document.getElementById("headerViewTitle");
+	const titleEl =
+		document.getElementById("currentViewLabel") ||
+		document.getElementById("headerViewTitle");
 	if (titleEl) titleEl.textContent = titles[viewName] || "Lavoro";
 	renderCurrentView();
+}
+
+export function dispatchChatPrompt(prompt) {
+	setView("assistant");
+	sendMessage(prompt, {
+		showToast,
+		onToolExecuted: () => loadPlannerData().then(renderCurrentView),
+		onStreamCompleted: () => {
+			loadPlannerData().then(renderCurrentView);
+			loadDashboardMetrics();
+			loadConversations();
+		},
+	});
 }
 
 export function renderCurrentView() {
@@ -126,8 +147,9 @@ export function renderCurrentView() {
 		showToast,
 		onDataChanged: loadDashboardMetrics,
 		onAiBreakdown: (title) => {
-			setView("assistant");
-			sendMessage(`Break down this task into 3-4 concrete steps: "${title}"`);
+			dispatchChatPrompt(
+				`Break down this task into 3-4 concrete steps: "${title}"`,
+			);
 		},
 	};
 	if (appState.view === "tasks") renderTasksView(callbacks);
@@ -292,9 +314,13 @@ export function renderKnowledgeView() {
 
 export async function handleAddDocument(e) {
 	e.preventDefault();
-	const titleInput = document.getElementById("docTitleInput");
-	const contentInput = document.getElementById("docContentInput");
-	const tagsInput = document.getElementById("docTagsInput");
+	const titleInput =
+		document.getElementById("docTitle") || document.getElementById("docTitleInput");
+	const contentInput =
+		document.getElementById("docContent") ||
+		document.getElementById("docContentInput");
+	const tagsInput =
+		document.getElementById("docCategory") || document.getElementById("docTagsInput");
 	const title = titleInput?.value?.trim();
 	const content = contentInput?.value?.trim();
 	if (!content) return;
@@ -381,8 +407,14 @@ function bindGlobalEvents() {
 			b.addEventListener("click", (e) => e.target === b && closeModal(b.id)),
 		);
 
-	on("openSettingsBtn", "click", () => openModal("settingsModal"));
-	on("userAvatarBtn", "click", () => openModal("settingsModal"));
+	on("openSettingsBtn", "click", () => {
+		populateProfileForm();
+		openModal("settingsModal");
+	});
+	on("userAvatarBtn", "click", () => {
+		populateProfileForm();
+		openModal("settingsModal");
+	});
 	on("closeSettingsBtn", "click", () => closeModal("settingsModal"));
 	on("addDocBtn", "click", () => openModal("docModal"));
 	on("closeDocBtn", "click", () => closeModal("docModal"));
@@ -392,6 +424,9 @@ function bindGlobalEvents() {
 	on("newChatHeaderBtn", "click", resetChatSession);
 	on("resetChatFromHistoryBtn", "click", resetChatSession);
 	on("voiceBtn", "click", () => toggleVoiceInput(showToast));
+	on("quickAddTaskBtn", "click", () =>
+		document.getElementById("taskTitleInput")?.focus(),
+	);
 	on("demoLoginBtn", "click", () =>
 		handleDemoLogin(showToast, () => closeModal("settingsModal")),
 	);
@@ -404,14 +439,12 @@ function bindGlobalEvents() {
 		showToast("Briefing refreshed.");
 	});
 	on("askAiBriefingBtn", "click", () => {
-		setView("assistant");
 		setMode("briefing");
-		sendMessage("Deliver my morning briefing.");
+		dispatchChatPrompt("Deliver my morning briefing.");
 	});
 	on("aiPlanDayBtn", "click", () => {
-		setView("assistant");
 		setMode("planner");
-		sendMessage("Plan my day based on scheduled tasks and events.");
+		dispatchChatPrompt("Plan my day based on scheduled tasks and events.");
 	});
 	on("refreshDashboardBtn", "click", async () => {
 		await loadDashboardMetrics();
@@ -475,7 +508,9 @@ function bindGlobalEvents() {
 			closeModeMenu();
 	});
 
-	document.getElementById("userInput")?.addEventListener("keydown", (e) => {
+	const userInput = document.getElementById("userInput");
+	userInput?.addEventListener("input", autoGrowTextarea);
+	userInput?.addEventListener("keydown", (e) => {
 		if (e.key === "Enter" && !e.shiftKey) {
 			e.preventDefault();
 			document.getElementById("chatForm")?.requestSubmit();
@@ -485,8 +520,7 @@ function bindGlobalEvents() {
 	document.getElementById("fileInput")?.addEventListener("change", handleFileUpload);
 	document.querySelectorAll(".action-pill").forEach((pill) =>
 		pill.addEventListener("click", () => {
-			setView("assistant");
-			sendMessage(pill.dataset.prompt);
+			dispatchChatPrompt(pill.dataset.prompt);
 		}),
 	);
 	document.querySelectorAll(".composer-chip-btn").forEach((chip) =>
@@ -505,7 +539,7 @@ function bindGlobalEvents() {
 	);
 }
 
-document.addEventListener("DOMContentLoaded", async () => {
+async function initApp() {
 	applyTheme(appState.theme);
 	await initAuth();
 	updateGreetingHeading();
@@ -522,4 +556,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	renderCurrentView();
 	document.getElementById("userInput")?.focus();
-});
+}
+
+if (document.readyState === "loading") {
+	document.addEventListener("DOMContentLoaded", initApp);
+} else {
+	initApp();
+}

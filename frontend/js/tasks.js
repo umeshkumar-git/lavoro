@@ -285,7 +285,9 @@ export async function handleCreateReminder(e, callbacks = {}) {
 }
 
 export function renderPlannerView() {
-	const timelineEl = document.getElementById("plannerTimeline");
+	const timelineEl =
+		document.getElementById("plannerTimelineList") ||
+		document.getElementById("plannerTimeline");
 	if (timelineEl) {
 		timelineEl.replaceChildren(
 			...plannerData.calendarEvents.map((ev) =>
@@ -327,7 +329,9 @@ export function renderBriefingView() {
 	const weather = document.getElementById("briefingWeatherContent");
 	if (weather)
 		weather.replaceChildren(el("p", null, `🌤️ ${plannerData.weatherSummary}`));
-	const emails = document.getElementById("briefingEmailsContent");
+	const emails =
+		document.getElementById("briefingEmailContent") ||
+		document.getElementById("briefingEmailsContent");
 	if (emails) {
 		const unread = plannerData.emails.filter((e) => e.unread);
 		emails.replaceChildren(

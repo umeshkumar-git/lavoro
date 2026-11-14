@@ -4,7 +4,9 @@
  * tool execution pills, and XSS-safe DOM-based markdown rendering.
  */
 
-import { API_URL, SESSION_ID, apiGet } from "./api.js";
+import { API_URL, SESSION_ID, apiGet, getAccessToken } from "./api.js";
+import { getUserProfile } from "./auth.js";
+import { plannerData } from "./tasks.js";
 
 const chatState = {
 	isSending: false,
@@ -144,12 +146,40 @@ export function scrollChatToBottom() {
 	if (chat) chat.scrollTop = chat.scrollHeight;
 }
 
+export function autoGrowTextarea() {
+	const input = document.getElementById("userInput");
+	if (!input) return;
+	input.style.height = "auto";
+	input.style.height = `${Math.min(input.scrollHeight, 180)}px`;
+}
+
 function renderThinking() {
-	return el("div", "thinking-indicator", null, [
-		el("span", "dot"),
-		el("span", "dot"),
-		el("span", "dot"),
+	return el("div", "ai-thinking", null, [
+		el("div", "thinking-dots", null, [el("span"), el("span"), el("span")]),
+		el("em", null, "Lavoro is thinking..."),
 	]);
+}
+
+function formatToolExecutionMessage(toolName, rawMessage) {
+	const map = {
+		createTask: "Task created in your workspace",
+		addReminder: "Reminder scheduled",
+		createDailyPlan: "Daily time-block plan created",
+		searchProject: "Workspace search completed",
+		queryDocuments: "Knowledge base indexed documents retrieved",
+	};
+	return map[toolName] || rawMessage || "Action completed";
+}
+
+function buildAssistantContext() {
+	return {
+		weather: plannerData.weatherSummary,
+		calendarEvents: plannerData.calendarEvents,
+		importantEmails: (plannerData.emails || []).filter((e) => e.unread),
+		tasks: plannerData.tasks,
+		reminders: plannerData.reminders,
+		profile: getUserProfile(),
+	};
 }
 
 export function addMessage(content, role, options = {}) {
@@ -221,8 +251,10 @@ export function setSendingState(isSending) {
 	chatState.isSending = isSending;
 	const sendBtn = document.getElementById("sendBtn");
 	const stopBtn = document.getElementById("stopBtn");
+	const input = document.getElementById("userInput");
 	if (sendBtn) sendBtn.hidden = isSending;
 	if (stopBtn) stopBtn.hidden = !isSending;
+	if (input) input.disabled = isSending;
 }
 
 export function stopStreaming() {
@@ -238,8 +270,18 @@ export function resetChatSession() {
 	const messages = document.getElementById("chatMessages");
 	if (messages) messages.replaceChildren();
 	chatState.hasStartedChat = false;
+	const hero = document.getElementById("assistantHero");
+	if (hero) hero.hidden = false;
+	const thread = document.getElementById("chatThreadContainer");
+	if (thread) thread.hidden = true;
 	const emptyState = document.getElementById("assistantEmptyState");
 	if (emptyState) emptyState.hidden = false;
+	const input = document.getElementById("userInput");
+	if (input) {
+		input.value = "";
+		autoGrowTextarea();
+		input.focus();
+	}
 }
 
 export async function sendMessage(promptOverride, callbacks = {}) {
@@ -247,7 +289,14 @@ export async function sendMessage(promptOverride, callbacks = {}) {
 	const prompt = promptOverride || input?.value?.trim();
 	if (!prompt || chatState.isSending) return;
 
-	if (input && !promptOverride) input.value = "";
+	if (input && !promptOverride) {
+		input.value = "";
+		autoGrowTextarea();
+	}
+	const hero = document.getElementById("assistantHero");
+	if (hero) hero.hidden = true;
+	const thread = document.getElementById("chatThreadContainer");
+	if (thread) thread.hidden = false;
 	const emptyState = document.getElementById("assistantEmptyState");
 	if (emptyState) emptyState.hidden = true;
 	chatState.hasStartedChat = true;
@@ -261,18 +310,23 @@ export async function sendMessage(promptOverride, callbacks = {}) {
 	chatState.abortController = new AbortController();
 
 	try {
+		const headers = {
+			"Content-Type": "application/json",
+			"X-Session-Id": SESSION_ID,
+		};
+		const token = getAccessToken();
+		if (token) headers.Authorization = `Bearer ${token}`;
+
 		const res = await fetch(`${API_URL}/api/ai/stream`, {
 			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				"X-Session-Id": SESSION_ID,
-			},
+			headers,
 			body: JSON.stringify({
 				message: prompt,
 				mode: chatState.mode,
 				attachments: chatState.attachments,
 				includeProject:
 					document.getElementById("includeProject")?.checked || false,
+				assistantContext: buildAssistantContext(),
 			}),
 			signal: chatState.abortController.signal,
 		});
@@ -293,6 +347,10 @@ export async function sendMessage(promptOverride, callbacks = {}) {
 		assistantMessage?.classList.remove("streaming");
 		setSendingState(false);
 		chatState.abortController = null;
+		if (input) {
+			input.disabled = false;
+			input.focus();
+		}
 	}
 }
 
@@ -325,7 +383,11 @@ async function readServerStream(body, messageElement, callbacks = {}) {
 			}
 
 			if (payload.type === "tool" && payload.message) {
-				toolItems.push(`${payload.tool}: ${payload.message}`);
+				const humanMsg = formatToolExecutionMessage(
+					payload.tool,
+					payload.message,
+				);
+				toolItems.push(humanMsg);
 				updateMessageWithTools(messageElement, toolItems, fullText, payload.tool);
 				callbacks.onToolExecuted?.(payload.tool);
 			} else if (payload.type === "chunk") {
@@ -445,7 +507,9 @@ export function closeModeMenu() {
 }
 
 export function renderModeMenu() {
-	const container = document.getElementById("modeMenuList");
+	const container =
+		document.getElementById("modeMenuOptions") ||
+		document.getElementById("modeMenuList");
 	if (!container) return;
 	container.replaceChildren();
 
