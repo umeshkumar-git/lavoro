@@ -69,77 +69,66 @@ function btn(cls, text, title, onclick) {
 	return b;
 }
 
-function parseInline(text) {
-	const frag = document.createDocumentFragment();
-	const tokens = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
-	for (const tok of tokens) {
-		if (!tok) continue;
-		if (tok.startsWith("**") && tok.endsWith("**"))
-			frag.appendChild(el("strong", null, tok.slice(2, -2)));
-		else if (tok.startsWith("*") && tok.endsWith("*"))
-			frag.appendChild(el("em", null, tok.slice(1, -1)));
-		else if (tok.startsWith("`") && tok.endsWith("`"))
-			frag.appendChild(el("code", null, tok.slice(1, -1)));
-		else frag.appendChild(document.createTextNode(tok));
+export function renderMessageContent(content, role = "assistant") {
+	const div = document.createElement("div");
+	div.className = "message-content";
+
+	// Only render markdown for assistant messages. Render user messages as plain text with textContent.
+	if (role === "user") {
+		div.textContent = content || "";
+		return div;
 	}
-	return frag;
-}
 
-export function renderMarkdownToFragment(markdown) {
-	const frag = document.createDocumentFragment();
-	const parts = String(markdown || "").split(/(```[a-z0-9_-]*\n[\s\S]*?```)/g);
+	const raw = String(content || "");
+	if (!raw.trim()) return div;
 
-	for (const part of parts) {
-		if (!part) continue;
-		if (part.startsWith("```")) {
-			const firstLineEnd = part.indexOf("\n");
-			const lang = part.slice(3, firstLineEnd).trim();
-			const codeText = part.slice(firstLineEnd + 1, -3);
-			const copyBtn = btn("code-copy-btn", "Copy", null, async () => {
-				try {
-					await navigator.clipboard.writeText(codeText);
-					copyBtn.textContent = "Copied!";
-					setTimeout(() => {
-						copyBtn.textContent = "Copy";
-					}, 1500);
-				} catch {
-					/* ignore */
-				}
-			});
-			frag.appendChild(
-				el("pre", null, null, [
-					el("code", lang ? `language-${lang}` : null, codeText),
-					copyBtn,
-				]),
-			);
-		} else {
-			for (const block of part.split(/\n{2,}/)) {
-				if (!block.trim()) continue;
-				const isList = /^[-*]\s/m.test(block);
-				const isNum = /^\d+\.\s/m.test(block);
-				if (isList || isNum) {
-					const list = el(isList ? "ul" : "ol");
-					block
-						.split("\n")
-						.filter(Boolean)
-						.forEach((line) => {
-							const clean = line.replace(/^([-*]|\d+\.)\s+/, "");
-							list.appendChild(el("li", null, null, [parseInline(clean)]));
-						});
-					frag.appendChild(list);
-				} else {
-					const p = el("p");
-					block.split("\n").forEach((l, i) => {
-						if (i > 0) p.appendChild(el("br"));
-						p.appendChild(parseInline(l));
-					});
-					frag.appendChild(p);
-				}
-			}
+	const markedLib =
+		globalThis.marked || (typeof window !== "undefined" ? window.marked : null);
+	const purifyLib =
+		globalThis.DOMPurify || (typeof window !== "undefined" ? window.DOMPurify : null);
+
+	if (markedLib?.parse && purifyLib?.sanitize) {
+		const parsed = markedLib.parse(raw, { gfm: true, breaks: true });
+		div.innerHTML = purifyLib.sanitize(parsed);
+	} else if (markedLib?.parse) {
+		div.innerHTML = markedLib.parse(raw, { gfm: true, breaks: true });
+	} else {
+		div.textContent = raw;
+	}
+
+	// Wrap tables in responsive horizontal scroll wrapper if not already wrapped
+	const tables = div.querySelectorAll("table");
+	tables.forEach((tbl) => {
+		if (!tbl.parentElement?.classList?.contains("table-scroll-wrap")) {
+			const wrap = document.createElement("div");
+			wrap.className = "table-scroll-wrap";
+			tbl.parentNode.insertBefore(wrap, tbl);
+			wrap.appendChild(tbl);
 		}
-	}
-	return frag;
+	});
+
+	// Attach copy buttons to pre/code blocks
+	const preBlocks = div.querySelectorAll("pre");
+	preBlocks.forEach((pre) => {
+		const copyButton = btn("code-copy-btn", "Copy", "Copy code", async () => {
+			try {
+				const code = pre.querySelector("code")?.textContent || pre.textContent;
+				await navigator.clipboard.writeText(code);
+				copyButton.textContent = "Copied!";
+				setTimeout(() => {
+					copyButton.textContent = "Copy";
+				}, 1500);
+			} catch {
+				/* ignore */
+			}
+		});
+		pre.appendChild(copyButton);
+	});
+
+	return div;
 }
+
+export const renderMarkdownToFragment = (md) => renderMessageContent(md, "assistant");
 
 export function scrollChatToBottom() {
 	const chat = document.getElementById("chatMessages");
@@ -187,7 +176,7 @@ export function addMessage(content, role, options = {}) {
 	if (!messages) return null;
 	const isUser = role === "user";
 	const bubble = isUser
-		? el("div", "message-bubble", null, [el("div", "message-content", content || "")])
+		? el("div", "message-bubble", null, [renderMessageContent(content || "", "user")])
 		: el("div", "message-bubble", null, [
 				el("div", "message-meta", null, [
 					el("span", "assistant-mark-small"),
@@ -195,14 +184,9 @@ export function addMessage(content, role, options = {}) {
 					el("span", "model-tag", options.model || "assistant"),
 				]),
 				el("div", "tool-activity-tray"),
-				el(
-					"div",
-					"message-content",
-					null,
-					options.streaming
-						? [renderThinking()]
-						: [renderMarkdownToFragment(content)],
-				),
+				options.streaming
+					? el("div", "message-content", null, [renderThinking()])
+					: renderMessageContent(content || "", "assistant"),
 			]);
 
 	const article = el(
@@ -240,9 +224,12 @@ export function updateMessageWithTools(message, toolItems = null, content, model
 		);
 	}
 	if (contentDiv) {
-		contentDiv.replaceChildren(
-			content ? renderMarkdownToFragment(content) : renderThinking(),
-		);
+		if (content) {
+			const rendered = renderMessageContent(content, "assistant");
+			contentDiv.replaceWith(rendered);
+		} else {
+			contentDiv.replaceChildren(renderThinking());
+		}
 	}
 	scrollChatToBottom();
 }
