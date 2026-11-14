@@ -18,7 +18,6 @@ class AIOrchestrator {
 	async generate(request) {
 		const prepared = await this.prepare(request);
 		const startedAt = Date.now();
-		const toolHistory = [];
 
 		let result;
 		if (this.primaryProvider?.isConfigured?.()) {
@@ -28,11 +27,17 @@ class AIOrchestrator {
 					sessionId: prepared.sessionId,
 					maxIterations: 4,
 					executeTool: (name, args, ctx) =>
-						executeTool(name, args, { ...ctx, projectRoot: prepared.projectRoot }),
+						executeTool(name, args, {
+							...ctx,
+							projectRoot: prepared.projectRoot,
+						}),
 					metadata: prepared.metadata,
 				});
 			} catch (error) {
-				console.error("Primary agent loop failed; falling back to DemoProvider:", error.message);
+				console.error(
+					"Primary agent loop failed; falling back to DemoProvider:",
+					error.message,
+				);
 			}
 		}
 
@@ -41,7 +46,10 @@ class AIOrchestrator {
 				prompt: prepared.prompt,
 				sessionId: prepared.sessionId,
 				executeTool: (name, args, ctx) =>
-					executeTool(name, args, { ...ctx, projectRoot: prepared.projectRoot }),
+					executeTool(name, args, {
+						...ctx,
+						projectRoot: prepared.projectRoot,
+					}),
 				metadata: prepared.metadata,
 			});
 		}
@@ -73,7 +81,10 @@ class AIOrchestrator {
 					sessionId: prepared.sessionId,
 					maxIterations: 4,
 					executeTool: (name, args, ctx) =>
-						executeTool(name, args, { ...ctx, projectRoot: prepared.projectRoot }),
+						executeTool(name, args, {
+							...ctx,
+							projectRoot: prepared.projectRoot,
+						}),
 				})) {
 					streamed = true;
 					if (event.type === "tool") {
@@ -86,7 +97,10 @@ class AIOrchestrator {
 					}
 				}
 			} catch (error) {
-				console.error("Primary streamAgentLoop failed; falling back to DemoProvider:", error.message);
+				console.error(
+					"Primary streamAgentLoop failed; falling back to DemoProvider:",
+					error.message,
+				);
 			}
 		}
 
@@ -95,7 +109,10 @@ class AIOrchestrator {
 				prompt: prepared.prompt,
 				sessionId: prepared.sessionId,
 				executeTool: (name, args, ctx) =>
-					executeTool(name, args, { ...ctx, projectRoot: prepared.projectRoot }),
+					executeTool(name, args, {
+						...ctx,
+						projectRoot: prepared.projectRoot,
+					}),
 				metadata: prepared.metadata,
 			})) {
 				if (event.type === "tool") {
@@ -159,7 +176,12 @@ class AIOrchestrator {
 			mode: prepared.mode,
 			tools,
 		});
-		recordProductivityMemory(prepared.sessionId, prepared.message, prepared.mode, tools);
+		recordProductivityMemory(
+			prepared.sessionId,
+			prepared.message,
+			prepared.mode,
+			tools,
+		);
 	}
 }
 
@@ -222,7 +244,9 @@ function sanitizeList(items, limit) {
 				.slice(0, 12)
 				.map(([key, value]) => [
 					String(key).slice(0, 80),
-					typeof value === "boolean" ? value : String(value ?? "").slice(0, 500),
+					typeof value === "boolean"
+						? value
+						: String(value ?? "").slice(0, 500),
 				]),
 		);
 	});
@@ -241,12 +265,18 @@ function recordProductivityMemory(sessionId, message, mode, tools = []) {
 		"goal",
 	].filter((keyword) => lower.includes(keyword));
 
-	if (priorityKeywords.length > 0 || tools.length > 0 || mode === "planner" || mode === "tasks") {
+	if (
+		priorityKeywords.length > 0 ||
+		tools.length > 0 ||
+		mode === "planner" ||
+		mode === "tasks"
+	) {
 		addMemory(sessionId, {
 			type: "productivity-preference",
-			summary: tools.length > 0
-				? `Executed ${tools.map((t) => t.tool || t.name).join(", ")} based on user prompt.`
-				: `User engaged on ${priorityKeywords.join(", ") || mode} planning.`,
+			summary:
+				tools.length > 0
+					? `Executed ${tools.map((t) => t.tool || t.name).join(", ")} based on user prompt.`
+					: `User engaged on ${priorityKeywords.join(", ") || mode} planning.`,
 			keywords: priorityKeywords,
 		});
 	}

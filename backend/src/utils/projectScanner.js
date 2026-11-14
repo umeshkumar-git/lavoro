@@ -56,7 +56,9 @@ async function readProjectFile(rootDir, relativePath) {
 
 	const initialBasename = path.basename(safePath).toLowerCase();
 	if (BLOCKED_PATTERNS.some((p) => p.test(initialBasename))) {
-		const error = new Error("Access to configuration or certificate/key files is forbidden.");
+		const error = new Error(
+			"Access to configuration or certificate/key files is forbidden.",
+		);
 		error.statusCode = 403;
 		throw error;
 	}
@@ -64,7 +66,7 @@ async function readProjectFile(rootDir, relativePath) {
 	let realSafePath;
 	try {
 		realSafePath = await fs.realpath(safePath);
-	} catch (_) {
+	} catch {
 		const error = new Error("File not found.");
 		error.statusCode = 400;
 		throw error;
@@ -73,14 +75,11 @@ async function readProjectFile(rootDir, relativePath) {
 	let realRoot;
 	try {
 		realRoot = await fs.realpath(path.resolve(rootDir));
-	} catch (_) {
+	} catch {
 		realRoot = path.resolve(rootDir);
 	}
 
-	if (
-		!realSafePath.startsWith(`${realRoot}${path.sep}`) &&
-		realSafePath !== realRoot
-	) {
+	if (!realSafePath.startsWith(`${realRoot}${path.sep}`) && realSafePath !== realRoot) {
 		const error = new Error("Path traversal via symlink is not allowed.");
 		error.statusCode = 400;
 		throw error;
@@ -98,7 +97,9 @@ async function readProjectFile(rootDir, relativePath) {
 	const ext = path.extname(realSafePath).toLowerCase();
 
 	if (BLOCKED_PATTERNS.some((p) => p.test(basename))) {
-		const error = new Error("Access to configuration or certificate/key files is forbidden.");
+		const error = new Error(
+			"Access to configuration or certificate/key files is forbidden.",
+		);
 		error.statusCode = 403;
 		throw error;
 	}
@@ -123,7 +124,9 @@ async function readProjectFile(rootDir, relativePath) {
 }
 
 async function searchProject(rootDir, query) {
-	const needle = String(query || "").trim().toLowerCase();
+	const needle = String(query || "")
+		.trim()
+		.toLowerCase();
 	if (!needle) return [];
 
 	const structure = await getProjectStructure(rootDir);
@@ -196,10 +199,10 @@ function resolveSafePath(rootDir, relativePath) {
 		throw error;
 	}
 
-	let decoded = relativePath;
+	let decoded;
 	try {
 		decoded = decodeURIComponent(relativePath);
-	} catch (_) {
+	} catch {
 		const error = new Error("Path contains invalid URI encoding.");
 		error.statusCode = 400;
 		throw error;
@@ -220,7 +223,10 @@ function resolveSafePath(rootDir, relativePath) {
 	const normalizedRoot = path.resolve(rootDir);
 	const safePath = path.resolve(normalizedRoot, decoded);
 
-	if (!safePath.startsWith(`${normalizedRoot}${path.sep}`) && safePath !== normalizedRoot) {
+	if (
+		!safePath.startsWith(`${normalizedRoot}${path.sep}`) &&
+		safePath !== normalizedRoot
+	) {
 		const error = new Error("Path traversal is not allowed.");
 		error.statusCode = 400;
 		throw error;

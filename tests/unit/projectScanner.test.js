@@ -85,8 +85,14 @@ test("getProjectStructure traverses workspace while skipping ignored directories
 	// Confirm excluded directories are not crawled
 	for (const file of structure.files) {
 		assert.ok(!file.startsWith(".git/"), ".git files must not be tracked");
-		assert.ok(!file.startsWith("node_modules/"), "root node_modules must not be tracked");
-		assert.ok(!file.startsWith("backend/node_modules/"), "backend node_modules must not be tracked");
+		assert.ok(
+			!file.startsWith("node_modules/"),
+			"root node_modules must not be tracked",
+		);
+		assert.ok(
+			!file.startsWith("backend/node_modules/"),
+			"backend node_modules must not be tracked",
+		);
 		assert.ok(!file.endsWith(".DS_Store"), ".DS_Store must not be tracked");
 	}
 

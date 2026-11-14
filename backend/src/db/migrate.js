@@ -83,7 +83,9 @@ if (require.main === module) {
 				console.log(`   - ${name}`);
 			}
 		} else {
-			console.log("✨ Database schema is already up to date. No pending migrations.");
+			console.log(
+				"✨ Database schema is already up to date. No pending migrations.",
+			);
 		}
 
 		closeDatabase();
@@ -92,4 +94,3 @@ if (require.main === module) {
 		process.exit(1);
 	}
 }
-

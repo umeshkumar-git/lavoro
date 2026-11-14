@@ -10,7 +10,13 @@ class GeminiProvider {
 		return Boolean(this.client);
 	}
 
-	async runAgentLoop({ prompt, sessionId, maxIterations = 4, executeTool, onToolCall }) {
+	async runAgentLoop({
+		prompt,
+		sessionId,
+		maxIterations = 4,
+		executeTool,
+		onToolCall,
+	}) {
 		if (!this.client) return null;
 
 		let lastError = null;
@@ -34,7 +40,9 @@ class GeminiProvider {
 
 					const functionResponses = [];
 					for (const call of calls) {
-						const toolResult = await executeTool(call.name, call.args, { sessionId });
+						const toolResult = await executeTool(call.name, call.args, {
+							sessionId,
+						});
 						const toolEvent = {
 							tool: call.name,
 							args: call.args,
@@ -70,7 +78,9 @@ class GeminiProvider {
 			}
 		}
 
-		throw lastError || new Error("No Gemini model was available for agent execution.");
+		throw (
+			lastError || new Error("No Gemini model was available for agent execution.")
+		);
 	}
 
 	async *streamAgentLoop({ prompt, sessionId, maxIterations = 4, executeTool }) {
@@ -111,7 +121,9 @@ class DemoProvider {
 		const toolHistory = [];
 
 		if (toolCall && executeTool) {
-			const toolResult = await executeTool(toolCall.name, toolCall.args, { sessionId });
+			const toolResult = await executeTool(toolCall.name, toolCall.args, {
+				sessionId,
+			});
 			const toolEvent = {
 				tool: toolCall.name,
 				args: toolCall.args,
@@ -173,8 +185,14 @@ function detectToolIntent(message) {
 		lower.startsWith("put ")
 	) {
 		let title = text
-			.replace(/^.*?\b(add|create)\s+(?:a\s+|an\s+)?(?:high\s+|medium\s+|low\s+)?(?:priority\s+)?(?:task|to-do|todo)(?:\s+to|\s*:)?/i, "")
-			.replace(/\b(on my task list|on my to-do list|with high priority|with medium priority|with low priority)\b/gi, "")
+			.replace(
+				/^.*?\b(add|create)\s+(?:a\s+|an\s+)?(?:high\s+|medium\s+|low\s+)?(?:priority\s+)?(?:task|to-do|todo)(?:\s+to|\s*:)?/i,
+				"",
+			)
+			.replace(
+				/\b(on my task list|on my to-do list|with high priority|with medium priority|with low priority)\b/gi,
+				"",
+			)
 			.replace(/\b(tomorrow|today|this week)\b/gi, "")
 			.replace(/^[\s:'"]+|[\s:'"]+$/g, "")
 			.trim();
@@ -202,7 +220,10 @@ function detectToolIntent(message) {
 		)
 	) {
 		let title = text
-			.replace(/^.*?\b(remind me|set a reminder|add reminder|don't let me forget|dont let me forget)\s*(?:tomorrow|today)?\s*(?:at [^,\s]+)?\s*(?:to|for|about|:)?\s*/i, "")
+			.replace(
+				/^.*?\b(remind me|set a reminder|add reminder|don't let me forget|dont let me forget)\s*(?:tomorrow|today)?\s*(?:at [^,\s]+)?\s*(?:to|for|about|:)?\s*/i,
+				"",
+			)
 			.replace(/^(tomorrow|today|at|on)\s+/i, "")
 			.replace(/[.!?]+$/, "")
 			.trim();
@@ -210,7 +231,9 @@ function detectToolIntent(message) {
 		if (!title) title = "Scheduled reminder";
 
 		let when = "today 18:00";
-		const timeMatch = text.match(/\b(at \d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}\s*(?:am|pm))\b/i);
+		const timeMatch = text.match(
+			/\b(at \d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}\s*(?:am|pm))\b/i,
+		);
 		if (timeMatch) {
 			when = (lower.includes("tomorrow") ? "tomorrow " : "today ") + timeMatch[1];
 		} else if (lower.includes("tomorrow")) {
@@ -241,10 +264,14 @@ function detectToolIntent(message) {
 			lower,
 		)
 	) {
-		const query = text
-			.replace(/^.*?\b(search the codebase for|search codebase for|search project for|find references to|search in our repository for|search the repo for)\b/i, "")
-			.replace(/^[\s:'"]+|[\s:'"]+$/g, "")
-			.trim() || text;
+		const query =
+			text
+				.replace(
+					/^.*?\b(search the codebase for|search codebase for|search project for|find references to|search in our repository for|search the repo for)\b/i,
+					"",
+				)
+				.replace(/^[\s:'"]+|[\s:'"]+$/g, "")
+				.trim() || text;
 
 		return {
 			name: "searchProject",
@@ -258,10 +285,14 @@ function detectToolIntent(message) {
 			lower,
 		)
 	) {
-		const query = text
-			.replace(/^.*?\b(query documents for|search our knowledge base for|find any documents about|search documents for|search notes for)\b/i, "")
-			.replace(/^[\s:'"]+|[\s:'"]+$/g, "")
-			.trim() || text;
+		const query =
+			text
+				.replace(
+					/^.*?\b(query documents for|search our knowledge base for|find any documents about|search documents for|search notes for)\b/i,
+					"",
+				)
+				.replace(/^[\s:'"]+|[\s:'"]+$/g, "")
+				.trim() || text;
 
 		return {
 			name: "queryDocuments",

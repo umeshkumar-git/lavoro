@@ -1,7 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const request = require("supertest");
-const jwt = require("../../backend/node_modules/jsonwebtoken");
 const config = require("../../backend/src/config");
 const app = require("../../backend/src/app");
 const { seedUsers, DEV_SEED_PASSWORD } = require("../../scripts/seed");

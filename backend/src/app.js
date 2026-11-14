@@ -98,11 +98,7 @@ app.use(
 		contentSecurityPolicy: {
 			directives: {
 				defaultSrc: ["'self'"],
-				scriptSrc: [
-					"'self'",
-					"'unsafe-inline'",
-					"https://cdnjs.cloudflare.com",
-				],
+				scriptSrc: ["'self'", "'unsafe-inline'", "https://cdnjs.cloudflare.com"],
 				styleSrc: [
 					"'self'",
 					"'unsafe-inline'",
@@ -204,9 +200,7 @@ app.get("/api/health", (req, res) => {
 		database: db.isConfigured() ? "sqlite" : "in-memory",
 		auth: "jwt-rotation",
 		model: primaryProvider.isConfigured() ? GEMINI_MODEL : "demo",
-		modelFallbacks: primaryProvider.isConfigured()
-			? GEMINI_MODEL_FALLBACKS
-			: [],
+		modelFallbacks: primaryProvider.isConfigured() ? GEMINI_MODEL_FALLBACKS : [],
 	});
 });
 
@@ -417,10 +411,7 @@ app.use((error, req, res, next) => {
 
 function getSessionId(req) {
 	return (
-		req.headers["x-session-id"] ||
-		req.body?.sessionId ||
-		req.ip ||
-		"default-session"
+		req.headers["x-session-id"] || req.body?.sessionId || req.ip || "default-session"
 	);
 }
 

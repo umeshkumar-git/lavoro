@@ -8,14 +8,27 @@ const {
 } = require("../../backend/src/ai/modes");
 
 test("AI_MODES defines all 6 productivity modes with required metadata", () => {
-	const expectedModes = ["assistant", "briefing", "planner", "tasks", "email", "summary"];
+	const expectedModes = [
+		"assistant",
+		"briefing",
+		"planner",
+		"tasks",
+		"email",
+		"summary",
+	];
 
 	for (const mode of expectedModes) {
 		assert.ok(AI_MODES[mode], `Mode '${mode}' should be defined in AI_MODES`);
 		assert.ok(AI_MODES[mode].label, `Mode '${mode}' must have a label`);
 		assert.ok(AI_MODES[mode].description, `Mode '${mode}' must have a description`);
-		assert.ok(Array.isArray(AI_MODES[mode].keywords), `Mode '${mode}' must have keywords array`);
-		assert.ok(AI_MODES[mode].responseGuide, `Mode '${mode}' must have a responseGuide`);
+		assert.ok(
+			Array.isArray(AI_MODES[mode].keywords),
+			`Mode '${mode}' must have keywords array`,
+		);
+		assert.ok(
+			AI_MODES[mode].responseGuide,
+			`Mode '${mode}' must have a responseGuide`,
+		);
 	}
 });
 
@@ -42,7 +55,10 @@ test("detectMode accurately routes messages to the expected productivity mode", 
 
 	// Summary mode
 	assert.equal(detectMode("Generate my daily summary and retrospective"), "summary");
-	assert.equal(detectMode("Wrap up my day and calculate my productivity score"), "summary");
+	assert.equal(
+		detectMode("Wrap up my day and calculate my productivity score"),
+		"summary",
+	);
 	assert.equal(detectMode("What were my key achievements at end of day?"), "summary");
 
 	// Default fallback to assistant

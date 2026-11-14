@@ -103,7 +103,8 @@ const TOOL_DECLARATIONS = [
 				},
 				limit: {
 					type: "integer",
-					description: "Maximum number of relevant documents to return (default: 5).",
+					description:
+						"Maximum number of relevant documents to return (default: 5).",
 				},
 			},
 			required: ["query"],

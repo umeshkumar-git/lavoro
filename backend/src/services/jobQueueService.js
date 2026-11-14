@@ -21,10 +21,12 @@ function enqueueJob(type, payload = {}) {
 	const db = getDb();
 
 	if (db) {
-		db.prepare(`
+		db.prepare(
+			`
 			INSERT INTO jobs (id, type, payload_json, status, result_json, queued_at, started_at, completed_at)
 			VALUES (@id, @type, @payloadJson, @status, @resultJson, @queuedAt, @startedAt, @completedAt)
-		`).run({
+		`,
+		).run({
 			id: job.id,
 			type: job.type,
 			payloadJson: JSON.stringify(job.payload || {}),
@@ -63,7 +65,9 @@ function enqueueJob(type, payload = {}) {
 						"UPDATE jobs SET status = ?, completed_at = ?, result_json = ? WHERE id = ?",
 					)
 					.run("completed", completedAt, JSON.stringify(result), job.id);
-			} catch (_) {}
+			} catch {
+				/* ignore update error if db is closed */
+			}
 		});
 
 		return job;

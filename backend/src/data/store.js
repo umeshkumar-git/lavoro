@@ -126,7 +126,9 @@ function getSession(sessionId = "default") {
 		let profile = { ...DEFAULT_PROFILE };
 		try {
 			profile = JSON.parse(sessionRow.profile_json);
-		} catch (_) {}
+		} catch {
+			/* use default profile if parse fails */
+		}
 
 		const taskRows = db
 			.prepare("SELECT * FROM tasks WHERE session_id = ? ORDER BY rowid DESC")

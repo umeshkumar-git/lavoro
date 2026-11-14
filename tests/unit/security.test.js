@@ -42,9 +42,7 @@ test("zod schema validation rejects invalid profile updates with 400", async () 
 
 test("zod schema validation rejects invalid task payloads with 400 and descriptive errors", async () => {
 	// Missing title
-	const missingTitle = await request(app)
-		.post("/api/tasks")
-		.send({ priority: "high" });
+	const missingTitle = await request(app).post("/api/tasks").send({ priority: "high" });
 
 	assert.equal(missingTitle.status, 400);
 	assert.ok(missingTitle.body.errors.some((e) => e.field === "title"));
@@ -59,18 +57,14 @@ test("zod schema validation rejects invalid task payloads with 400 and descripti
 });
 
 test("zod schema validation rejects reminders missing schedule times with 400", async () => {
-	const res = await request(app)
-		.post("/api/reminders")
-		.send({ title: "Check logs" }); // Missing when / time
+	const res = await request(app).post("/api/reminders").send({ title: "Check logs" }); // Missing when / time
 
 	assert.equal(res.status, 400);
 	assert.match(res.body.message, /scheduled time/i);
 });
 
 test("zod schema validation rejects empty chat messages with 400", async () => {
-	const res = await request(app)
-		.post("/api/ai/chat")
-		.send({ message: "   " }); // whitespace only
+	const res = await request(app).post("/api/ai/chat").send({ message: "   " }); // whitespace only
 
 	assert.equal(res.status, 400);
 	assert.match(res.body.message, /Message cannot be empty/i);
@@ -106,7 +100,11 @@ test("auth rate limiter restricts /api/auth/login to max attempts per IP with 42
 		.set("X-Forwarded-For", targetIp)
 		.send({ email: "attacker@example.com", password: "wrong-password-here" });
 
-	assert.equal(blockedRes.status, 429, "6th attempt from the same IP must be rate-limited (429)");
+	assert.equal(
+		blockedRes.status,
+		429,
+		"6th attempt from the same IP must be rate-limited (429)",
+	);
 	assert.match(blockedRes.body.message, /too many login attempts/i);
 
 	// A different IP should still be allowed through
@@ -115,7 +113,11 @@ test("auth rate limiter restricts /api/auth/login to max attempts per IP with 42
 		.set("X-Forwarded-For", "203.0.113.89")
 		.send({ email: "attacker@example.com", password: "wrong-password-here" });
 
-	assert.equal(freshIpRes.status, 401, "Different IP should not be blocked by target IP's limit");
+	assert.equal(
+		freshIpRes.status,
+		401,
+		"Different IP should not be blocked by target IP's limit",
+	);
 });
 
 test("/api/project/file rejects path traversal attempts with 400 and never returns content", async () => {

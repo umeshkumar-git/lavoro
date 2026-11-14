@@ -39,10 +39,12 @@ async function createUser({ id, email, password, name, role }) {
 
 	const db = getDb();
 	if (db) {
-		db.prepare(`
+		db.prepare(
+			`
 			INSERT OR REPLACE INTO users (id, email, password, name, role, created_at, updated_at)
 			VALUES (@id, @email, @password, @name, @role, @createdAt, @createdAt)
-		`).run({
+		`,
+		).run({
 			id: user.id,
 			email: user.email,
 			password: user.password,
@@ -63,7 +65,9 @@ async function createUser({ id, email, password, name, role }) {
  * @returns {Object|null}
  */
 function findByEmail(email) {
-	const normalizedEmail = String(email || "").trim().toLowerCase();
+	const normalizedEmail = String(email || "")
+		.trim()
+		.toLowerCase();
 	if (!normalizedEmail) return null;
 
 	const db = getDb();
@@ -133,5 +137,4 @@ module.exports = {
 	createUser,
 	findByEmail,
 	findById,
-	users,
 };

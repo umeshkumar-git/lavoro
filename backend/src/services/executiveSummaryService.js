@@ -6,20 +6,25 @@ async function generateExecutiveSummary({
 	goals = [],
 	sessionId = "default-session",
 } = {}) {
-	const resolvedTasks = Array.isArray(tasks) && tasks.length
-		? tasks
-		: getTasks(sessionId).map((task) => ({ ...task }));
-	const resolvedNotes = Array.isArray(notes) && notes.length
-		? notes
-		: getConversation(sessionId).map((message) => message.content || "");
-	const resolvedGoals = Array.isArray(goals) && goals.length
-		? goals
-		: (getProfile(sessionId).goal ? [getProfile(sessionId).goal] : []).concat(
-				getPlans(sessionId).map((plan) => plan.summary || ""),
-			);
+	const resolvedTasks =
+		Array.isArray(tasks) && tasks.length
+			? tasks
+			: getTasks(sessionId).map((task) => ({ ...task }));
+	const resolvedNotes =
+		Array.isArray(notes) && notes.length
+			? notes
+			: getConversation(sessionId).map((message) => message.content || "");
+	const resolvedGoals =
+		Array.isArray(goals) && goals.length
+			? goals
+			: (getProfile(sessionId).goal ? [getProfile(sessionId).goal] : []).concat(
+					getPlans(sessionId).map((plan) => plan.summary || ""),
+				);
 
-	const completedTasks = resolvedTasks.filter((task) =>
-		task.status === "done" || /done|completed|closed/i.test(String(task.status || "")),
+	const completedTasks = resolvedTasks.filter(
+		(task) =>
+			task.status === "done" ||
+			/done|completed|closed/i.test(String(task.status || "")),
 	);
 	const activeTasks = resolvedTasks.filter((task) => task.status !== "done");
 	const productivityScore = computeProductivityScore({
@@ -38,13 +43,15 @@ async function generateExecutiveSummary({
 	});
 
 	const llmResponse = await callLLM(prompt);
-	const summary = llmResponse?.summary || fallbackSummary({
-		completedTasks,
-		activeTasks,
-		goals: resolvedGoals,
-		notes: resolvedNotes,
-		productivityScore,
-	});
+	const summary =
+		llmResponse?.summary ||
+		fallbackSummary({
+			completedTasks,
+			activeTasks,
+			goals: resolvedGoals,
+			notes: resolvedNotes,
+			productivityScore,
+		});
 
 	return {
 		success: true,
@@ -63,16 +70,28 @@ async function generateExecutiveSummary({
 function computeProductivityScore({ tasks = [], completedTasks = [], goals = [] }) {
 	const totalTasks = tasks.length || 1;
 	const doneRatio = (completedTasks.length || 0) / totalTasks;
-	const goalRatio = goals.length ? Math.min(1, (completedTasks.length || 0) / goals.length) : 0.5;
+	const goalRatio = goals.length
+		? Math.min(1, (completedTasks.length || 0) / goals.length)
+		: 0.5;
 	const score = Math.round((doneRatio * 70 + goalRatio * 30) * 100);
 	return Math.min(100, Math.max(0, score));
 }
 
-function buildSummaryPrompt({ tasks, notes, goals, completedTasks, activeTasks, productivityScore }) {
+function buildSummaryPrompt({
+	tasks,
+	notes,
+	goals,
+	completedTasks,
+	activeTasks,
+	productivityScore,
+}) {
 	const taskSummary = tasks.length
 		? tasks
-			.map((task) => `- ${task.title || "Untitled task"} (${task.status || "unknown"})`)
-			.join("\n")
+				.map(
+					(task) =>
+						`- ${task.title || "Untitled task"} (${task.status || "unknown"})`,
+				)
+				.join("\n")
 		: "- No tasks recorded";
 	const noteSummary = notes.length
 		? notes.map((note) => `- ${String(note).slice(0, 220)}`).join("\n")
@@ -171,9 +190,14 @@ function fallbackSummary({
 	notes,
 	productivityScore,
 }) {
-	const notableGoal = goals[0] ? `Most important goal: ${String(goals[0]).slice(0, 120)}.` : "Keep momentum steady tomorrow.";
+	const notableGoal = goals[0]
+		? `Most important goal: ${String(goals[0]).slice(0, 120)}.`
+		: "Keep momentum steady tomorrow.";
 	const noteText = notes.length
-		? `Recent notes highlight: ${notes.slice(0, 2).map((note) => String(note).slice(0, 80)).join("; ")}.`
+		? `Recent notes highlight: ${notes
+				.slice(0, 2)
+				.map((note) => String(note).slice(0, 80))
+				.join("; ")}.`
 		: "The day was well-structured and focused on execution.";
 	const doneText = completedTasks.length
 		? `Completed ${completedTasks.length} meaningful task(s).`

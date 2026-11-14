@@ -29,7 +29,11 @@ function getGeminiClient() {
  * @param {number} [overlap=100]
  * @returns {string[]}
  */
-function chunkText(text, chunkSize = DEFAULT_CHUNK_SIZE, overlap = DEFAULT_CHUNK_OVERLAP) {
+function chunkText(
+	text,
+	chunkSize = DEFAULT_CHUNK_SIZE,
+	overlap = DEFAULT_CHUNK_OVERLAP,
+) {
 	const content = String(text || "").trim();
 	if (!content) return [];
 	if (content.length <= chunkSize) return [content];
@@ -143,7 +147,9 @@ async function generateEmbedding(text) {
 				if (res?.embedding?.values) {
 					return res.embedding.values;
 				}
-			} catch (_) {}
+			} catch {
+				/* ignore and try next fallback model */
+			}
 		}
 	}
 
@@ -286,10 +292,12 @@ async function queryDocuments(query, limit = 5) {
 	const queryEmbedding = await generateEmbedding(normalizedQuery);
 	const db = getDb();
 
-	let candidates = [];
+	let candidates;
 	if (db) {
 		const rows = db
-			.prepare("SELECT id, content, metadata_json, embedding_json FROM rag_documents")
+			.prepare(
+				"SELECT id, content, metadata_json, embedding_json FROM rag_documents",
+			)
 			.all();
 
 		candidates = rows.map((row) => ({

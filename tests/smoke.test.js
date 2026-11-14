@@ -36,66 +36,38 @@ test("homepage serves the app shell with the premium dashboard HTML", async () =
 		/Lavoro: Personal Daily Assistant/,
 		"page should include the application title",
 	);
-	assert.match(
-		html,
-		/app-shell/,
-		"page should render the app shell container",
-	);
+	assert.match(html, /app-shell/, "page should render the app shell container");
 	assert.match(html, /chatMessages/, "chat container should be present");
 });
 
 test("dashboard summary is served through the cache-friendly metrics endpoint", async () => {
 	const response = await request(app).get("/api/dashboard/summary");
-	assert.equal(
-		response.status,
-		200,
-		"dashboard summary should be accessible",
-	);
+	assert.equal(response.status, 200, "dashboard summary should be accessible");
 
 	const payload = response.body;
 	assert.equal(payload.success, true, "dashboard summary should succeed");
 	assert.ok(payload.metrics, "dashboard summary should have metrics");
-	assert.equal(
-		typeof payload.cached,
-		"boolean",
-		"cached should be a boolean",
-	);
+	assert.equal(typeof payload.cached, "boolean", "cached should be a boolean");
 });
 
 test("login returns JWT tokens and protected routes require authentication", async () => {
-	const loginResponse = await request(app)
-		.post("/api/auth/login")
-		.send({
-			email: "admin@example.com",
-			password: DEV_SEED_PASSWORD,
-		});
+	const loginResponse = await request(app).post("/api/auth/login").send({
+		email: "admin@example.com",
+		password: DEV_SEED_PASSWORD,
+	});
 	assert.equal(loginResponse.status, 200, "login should succeed");
 
 	const loginPayload = loginResponse.body;
-	assert.ok(
-		loginPayload.tokens?.accessToken,
-		"access token should be present",
-	);
-	assert.ok(
-		loginPayload.tokens?.refreshToken,
-		"refresh token should be present",
-	);
+	assert.ok(loginPayload.tokens?.accessToken, "access token should be present");
+	assert.ok(loginPayload.tokens?.refreshToken, "refresh token should be present");
 
 	const protectedResponse = await request(app)
 		.get("/api/auth/me")
 		.set("Authorization", `Bearer ${loginPayload.tokens.accessToken}`);
-	assert.equal(
-		protectedResponse.status,
-		200,
-		"me endpoint should authorize the token",
-	);
+	assert.equal(protectedResponse.status, 200, "me endpoint should authorize the token");
 
 	const unauthenticatedResponse = await request(app).get("/api/auth/me");
-	assert.equal(
-		unauthenticatedResponse.status,
-		401,
-		"missing token should be rejected",
-	);
+	assert.equal(unauthenticatedResponse.status, 401, "missing token should be rejected");
 });
 
 test("background queue endpoint accepts async jobs with a job identifier", async () => {
@@ -130,10 +102,7 @@ test("daily executive summary generates a summary and productivity score", async
 
 	const payload = response.body;
 	assert.ok(payload.summary, "summary text should be present");
-	assert.ok(
-		typeof payload.productivityScore === "number",
-		"score should be numeric",
-	);
+	assert.ok(typeof payload.productivityScore === "number", "score should be numeric");
 	assert.ok(
 		payload.productivityScore >= 0 && payload.productivityScore <= 100,
 		"score should be in range",
@@ -159,30 +128,19 @@ test("RAG query can index and retrieve relevant historical context", async () =>
 		});
 	assert.equal(indexResponse.status, 200, "rag index request should succeed");
 
-	const queryResponse = await request(app)
-		.post("/api/rag/query")
-		.send({
-			query: "What does the launch plan mention about auth and dashboards?",
-		});
+	const queryResponse = await request(app).post("/api/rag/query").send({
+		query: "What does the launch plan mention about auth and dashboards?",
+	});
 	assert.equal(queryResponse.status, 200, "rag query should succeed");
 
 	const payload = queryResponse.body;
 	assert.ok(Array.isArray(payload.results), "results should be an array");
-	assert.ok(
-		payload.results.length > 0,
-		"at least one result should be returned",
-	);
+	assert.ok(payload.results.length > 0, "at least one result should be returned");
 });
 
 test("third-party integration endpoints expose supported connectors and webhook handling", async () => {
-	const connectorsResponse = await request(app).get(
-		"/api/integrations/connectors",
-	);
-	assert.equal(
-		connectorsResponse.status,
-		200,
-		"connectors route should succeed",
-	);
+	const connectorsResponse = await request(app).get("/api/integrations/connectors");
+	assert.equal(connectorsResponse.status, 200, "connectors route should succeed");
 	const connectorsPayload = connectorsResponse.body;
 	assert.ok(
 		Array.isArray(connectorsPayload.connectors),
@@ -195,30 +153,23 @@ test("third-party integration endpoints expose supported connectors and webhook 
 			type: "event_callback",
 			text: "summary ready",
 		});
-	assert.equal(
-		webhookResponse.status,
-		200,
-		"webhook route should accept events",
-	);
+	assert.equal(webhookResponse.status, 200, "webhook route should accept events");
 	const webhookPayload = webhookResponse.body;
-	assert.equal(
-		webhookPayload.success,
-		true,
-		"webhook response should succeed",
-	);
+	assert.equal(webhookPayload.success, true, "webhook response should succeed");
 });
 
 test("agent loop processes tool calling requests and records workspace state", async () => {
-	const response = await request(app)
-		.post("/api/ai/chat")
-		.send({
-			message: "Add a task to finalize the release notes with high priority",
-			sessionId: "test-agent-session",
-		});
+	const response = await request(app).post("/api/ai/chat").send({
+		message: "Add a task to finalize the release notes with high priority",
+		sessionId: "test-agent-session",
+	});
 	assert.equal(response.status, 200, "chat endpoint should return 200");
 	assert.equal(response.body.success, true, "chat should succeed");
 	assert.ok(Array.isArray(response.body.tools), "tools array should be returned");
-	assert.ok(response.body.tools.length > 0, "at least one tool should have been called");
+	assert.ok(
+		response.body.tools.length > 0,
+		"at least one tool should have been called",
+	);
 	assert.equal(response.body.tools[0].tool, "createTask");
 
 	const tasksResponse = await request(app)
@@ -315,9 +266,7 @@ test("reminders, plans, profile, and conversation management", async () => {
 	assert.equal(planRes.status, 200);
 	assert.ok(planRes.body.plan.summary);
 
-	const listPlans = await request(app)
-		.get("/api/plans")
-		.set("x-session-id", sessionId);
+	const listPlans = await request(app).get("/api/plans").set("x-session-id", sessionId);
 	assert.equal(listPlans.status, 200);
 
 	// Profile
@@ -334,19 +283,15 @@ test("reminders, plans, profile, and conversation management", async () => {
 	assert.equal(getProfile.status, 200);
 
 	// Reset
-	const resetRes = await request(app)
-		.post("/api/reset")
-		.set("x-session-id", sessionId);
+	const resetRes = await request(app).post("/api/reset").set("x-session-id", sessionId);
 	assert.equal(resetRes.status, 200);
 });
 
 test("chat streaming endpoint yields Server-Sent Events", async () => {
-	const response = await request(app)
-		.post("/api/ai/stream")
-		.send({
-			message: "What is my morning briefing?",
-			sessionId: "stream-test-session",
-		});
+	const response = await request(app).post("/api/ai/stream").send({
+		message: "What is my morning briefing?",
+		sessionId: "stream-test-session",
+	});
 	assert.equal(response.status, 200);
 	assert.match(response.headers["content-type"], /text\/event-stream/);
 	assert.match(response.text, /data:/);

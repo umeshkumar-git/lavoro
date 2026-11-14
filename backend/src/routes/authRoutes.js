@@ -3,7 +3,12 @@ const { loginSchema, refreshTokenSchema } = require("../shared/schemas");
 const { validateBody } = require("../middleware/validation");
 const { authRateLimiter } = require("../middleware/rateLimit");
 const { authenticate } = require("../middleware/auth");
-const { loginUser, rotateRefreshToken, getUserFromToken, revokeRefreshTokenFamily } = require("../services/authService");
+const {
+	loginUser,
+	rotateRefreshToken,
+	getUserFromToken,
+	revokeRefreshTokenFamily,
+} = require("../services/authService");
 
 const router = express.Router();
 

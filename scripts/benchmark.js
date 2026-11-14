@@ -2,7 +2,6 @@
 // and orchestrator overhead isolated from upstream Gemini API latency.
 process.env.BENCHMARK_MODE = "true";
 
-
 const http = require("http");
 const autocannon = require("autocannon");
 const app = require("../backend/src/app");

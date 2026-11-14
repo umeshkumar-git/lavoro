@@ -1,5 +1,9 @@
 const express = require("express");
-const { connectProvider, handleWebhook, listConnectors } = require("../services/integrationService");
+const {
+	connectProvider,
+	handleWebhook,
+	listConnectors,
+} = require("../services/integrationService");
 
 const router = express.Router();
 

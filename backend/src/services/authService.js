@@ -13,7 +13,9 @@ function getRequiredDb() {
 	const db = getDb();
 	if (!db) {
 		throw Object.assign(
-			new Error("Database connection is not available for refresh token operations."),
+			new Error(
+				"Database connection is not available for refresh token operations.",
+			),
 			{ statusCode: 500 },
 		);
 	}
@@ -48,7 +50,7 @@ function verifyToken(token) {
 
 	try {
 		return jwt.verify(token, config.jwt.secret);
-	} catch (error) {
+	} catch {
 		throw Object.assign(new Error("Invalid or expired token."), {
 			statusCode: 401,
 		});
@@ -83,10 +85,12 @@ async function loginUser({ email, password }) {
 			: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 	const createdAt = new Date().toISOString();
 
-	db.prepare(`
+	db.prepare(
+		`
 		INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, expires_at, revoked_at, created_at)
 		VALUES (?, ?, ?, ?, ?, NULL, ?)
-	`).run(tokenId, user.id, tokenHash, familyId, expiresAt, createdAt);
+	`,
+	).run(tokenId, user.id, tokenHash, familyId, expiresAt, createdAt);
 
 	return {
 		user: {
@@ -121,14 +125,18 @@ function rotateRefreshToken(refreshToken) {
 	}
 
 	if (row.revoked_at !== null) {
-		db.prepare(`
+		db.prepare(
+			`
 			UPDATE refresh_tokens
 			SET revoked_at = ?
 			WHERE family_id = ? AND revoked_at IS NULL
-		`).run(new Date().toISOString(), row.family_id);
+		`,
+		).run(new Date().toISOString(), row.family_id);
 
 		throw Object.assign(
-			new Error("Refresh token reuse detected. All sessions in this family have been revoked."),
+			new Error(
+				"Refresh token reuse detected. All sessions in this family have been revoked.",
+			),
 			{ statusCode: 401 },
 		);
 	}
@@ -156,16 +164,27 @@ function rotateRefreshToken(refreshToken) {
 	const now = new Date().toISOString();
 
 	const rotateTx = db.transaction(() => {
-		db.prepare(`
+		db.prepare(
+			`
 			UPDATE refresh_tokens
 			SET revoked_at = ?
 			WHERE id = ?
-		`).run(now, row.id);
+		`,
+		).run(now, row.id);
 
-		db.prepare(`
+		db.prepare(
+			`
 			INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, expires_at, revoked_at, created_at)
 			VALUES (?, ?, ?, ?, ?, NULL, ?)
-		`).run(crypto.randomUUID(), user.id, nextTokenHash, row.family_id, nextExpiresAt, now);
+		`,
+		).run(
+			crypto.randomUUID(),
+			user.id,
+			nextTokenHash,
+			row.family_id,
+			nextExpiresAt,
+			now,
+		);
 	});
 	rotateTx();
 
@@ -185,14 +204,16 @@ function revokeRefreshTokenFamily(refreshToken) {
 			return false;
 		}
 
-		db.prepare(`
+		db.prepare(
+			`
 			UPDATE refresh_tokens
 			SET revoked_at = ?
 			WHERE family_id = ? AND revoked_at IS NULL
-		`).run(new Date().toISOString(), row.family_id);
+		`,
+		).run(new Date().toISOString(), row.family_id);
 
 		return true;
-	} catch (_) {
+	} catch {
 		return false;
 	}
 }
@@ -206,20 +227,27 @@ function cleanupExpiredTokens() {
 			.prepare("DELETE FROM refresh_tokens WHERE expires_at <= ?")
 			.run(now);
 		return info.changes;
-	} catch (_) {
+	} catch {
 		return 0;
 	}
 }
 
 try {
 	cleanupExpiredTokens();
-} catch (_) {}
+} catch {
+	/* startup cleanup ignored if db uninitialized */
+}
 
-const cleanupInterval = setInterval(() => {
-	try {
-		cleanupExpiredTokens();
-	} catch (_) {}
-}, 60 * 60 * 1000);
+const cleanupInterval = setInterval(
+	() => {
+		try {
+			cleanupExpiredTokens();
+		} catch {
+			/* periodic cleanup error ignored */
+		}
+	},
+	60 * 60 * 1000,
+);
 
 if (cleanupInterval.unref) {
 	cleanupInterval.unref();

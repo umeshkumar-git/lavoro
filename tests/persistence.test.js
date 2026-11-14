@@ -28,7 +28,6 @@ const {
 	appendMessage,
 	getConversation,
 	updateProfile,
-	resetSession,
 } = require("../backend/src/data/store");
 const {
 	indexDocuments,
@@ -50,7 +49,9 @@ function cleanupTestDb() {
 		if (fs.existsSync(p)) {
 			try {
 				fs.unlinkSync(p);
-			} catch (_) {}
+			} catch {
+				/* ignore unlink error if file absent */
+			}
 		}
 	}
 }
@@ -88,18 +89,11 @@ test("database initialization creates all required tables and migration records"
 	];
 
 	for (const table of expectedTables) {
-		assert.ok(
-			tables.includes(table),
-			`table '${table}' should exist in database`,
-		);
+		assert.ok(tables.includes(table), `table '${table}' should exist in database`);
 	}
 
 	const migrations = db.prepare("SELECT name FROM _migrations").all();
-	assert.equal(
-		migrations.length,
-		5,
-		"all 5 migrations should be recorded as applied",
-	);
+	assert.equal(migrations.length, 5, "all 5 migrations should be recorded as applied");
 });
 
 test("users are persisted to SQLite with bcrypt password hashing", async () => {
@@ -176,10 +170,7 @@ test("sessions, tasks, reminders, plans, and messages persist across simulated r
 	// 3. Verify that everything survived
 	const session = getSession(sessionId);
 	assert.equal(session.profile.name, "Restart Tester");
-	assert.equal(
-		session.profile.goal,
-		"Test database survival across process restart",
-	);
+	assert.equal(session.profile.goal, "Test database survival across process restart");
 
 	const tasks = getTasks(sessionId);
 	const targetTask = tasks.find((t) => t.title === "Survive database reload");
@@ -199,7 +190,10 @@ test("sessions, tasks, reminders, plans, and messages persist across simulated r
 	const conversation = getConversation(sessionId);
 	assert.equal(conversation.length, 2, "conversation history should survive");
 	assert.equal(conversation[0].content, "Will you remember this after server restart?");
-	assert.equal(conversation[1].content, "Yes, because all state is persisted in SQLite.");
+	assert.equal(
+		conversation[1].content,
+		"Yes, because all state is persisted in SQLite.",
+	);
 });
 
 test("refresh tokens are stored in SQLite and support atomic rotation and restart survival", async () => {
@@ -243,7 +237,11 @@ test("refresh tokens are stored in SQLite and support atomic rotation and restar
 		.prepare("SELECT * FROM refresh_tokens WHERE token_hash = ?")
 		.get(hashToken(nextTokens.refreshToken));
 	assert.ok(newRow, "new rotated token should exist in database");
-	assert.equal(newRow.family_id, storedRow.family_id, "family_id should be preserved across rotation");
+	assert.equal(
+		newRow.family_id,
+		storedRow.family_id,
+		"family_id should be preserved across rotation",
+	);
 	assert.equal(newRow.revoked_at, null);
 
 	// Simulate server restart: close database and re-open file-based database
@@ -260,10 +258,7 @@ test("refresh tokens are stored in SQLite and support atomic rotation and restar
 	assert.notEqual(postRestartPair.refreshToken, nextTokens.refreshToken);
 
 	// Re-using old token must fail with reuse detection
-	assert.throws(
-		() => rotateRefreshToken(initialRefreshToken),
-		/reuse detected/i,
-	);
+	assert.throws(() => rotateRefreshToken(initialRefreshToken), /reuse detected/i);
 });
 
 test("RAG documents are persisted and queried from SQLite", async () => {
@@ -287,12 +282,13 @@ test("RAG documents are persisted and queried from SQLite", async () => {
 	await indexDocuments(docs);
 
 	const db = getDb();
-	const count = db
-		.prepare("SELECT count(*) as count FROM rag_documents")
-		.get().count;
+	const count = db.prepare("SELECT count(*) as count FROM rag_documents").get().count;
 	assert.equal(count, 2, "2 documents should be in rag_documents table");
 
-	const results = await queryDocuments("Tell me about SQLite persistence and WAL mode", 2);
+	const results = await queryDocuments(
+		"Tell me about SQLite persistence and WAL mode",
+		2,
+	);
 	assert.ok(results.length > 0, "should return matching document");
 	assert.equal(results[0].id, "doc-arch");
 	assert.ok(results[0].score > 0, "score should be positive");
@@ -321,10 +317,7 @@ test("long documents are chunked with overlapping windows and metadata", async (
 		indexed.length >= 2,
 		`document exceeding 500 chars should produce multiple chunks (got ${indexed.length})`,
 	);
-	assert.ok(
-		indexed[0].id.includes("#chunk-0"),
-		"chunk ID should include chunk index",
-	);
+	assert.ok(indexed[0].id.includes("#chunk-0"), "chunk ID should include chunk index");
 	assert.equal(indexed[0].metadata.parentDocId, "doc-large-manual");
 	assert.equal(indexed[0].metadata.topic, "engineering-handbook");
 

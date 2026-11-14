@@ -1,7 +1,11 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 
-const { executeTool, TOOL_DECLARATIONS, formatToolMessage } = require("../../backend/src/ai/tools");
+const {
+	executeTool,
+	TOOL_DECLARATIONS,
+	formatToolMessage,
+} = require("../../backend/src/ai/tools");
 const { AIOrchestrator } = require("../../backend/src/ai/orchestrator");
 const { DemoProvider, detectToolIntent } = require("../../backend/src/ai/providers");
 const { getTasks, getReminders } = require("../../backend/src/data/store");
@@ -33,11 +37,15 @@ test("executeTool dispatches safely to domain operations and handles errors grac
 	const sessionId = "unit-test-agent-session";
 
 	// 1. createTask
-	const taskResult = await executeTool("createTask", {
-		title: "Ship Phase 5 unit tests",
-		priority: "high",
-		category: "testing",
-	}, { sessionId });
+	const taskResult = await executeTool(
+		"createTask",
+		{
+			title: "Ship Phase 5 unit tests",
+			priority: "high",
+			category: "testing",
+		},
+		{ sessionId },
+	);
 	assert.equal(taskResult.success, true);
 	assert.equal(taskResult.tool, "createTask");
 	assert.ok(taskResult.result);
@@ -45,10 +53,14 @@ test("executeTool dispatches safely to domain operations and handles errors grac
 	assert.ok(tasks.some((t) => t.title === "Ship Phase 5 unit tests"));
 
 	// 2. addReminder
-	const reminderResult = await executeTool("addReminder", {
-		title: "Verify test coverage report",
-		time: "today 19:00",
-	}, { sessionId });
+	const reminderResult = await executeTool(
+		"addReminder",
+		{
+			title: "Verify test coverage report",
+			time: "today 19:00",
+		},
+		{ sessionId },
+	);
 	assert.equal(reminderResult.success, true);
 	assert.equal(reminderResult.tool, "addReminder");
 	const reminders = getReminders(sessionId);
@@ -78,7 +90,10 @@ test("formatToolMessage generates human-friendly action summaries", () => {
 	});
 	assert.match(msg2, /Scheduled reminder: "Daily standup"/);
 
-	const msg3 = formatToolMessage("randomTool", { success: true, message: "Action done" });
+	const msg3 = formatToolMessage("randomTool", {
+		success: true,
+		message: "Action done",
+	});
 	assert.equal(msg3, "Action done");
 });
 
@@ -121,7 +136,10 @@ test("AIOrchestrator stream yields tool events before text chunks", async () => 
 	// First tool event should precede first chunk event
 	const firstToolIndex = events.findIndex((e) => e.type === "tool");
 	const firstChunkIndex = events.findIndex((e) => e.type === "chunk");
-	assert.ok(firstToolIndex < firstChunkIndex, "tool event must be emitted before text chunks");
+	assert.ok(
+		firstToolIndex < firstChunkIndex,
+		"tool event must be emitted before text chunks",
+	);
 });
 
 test("DemoProvider enforces maxIterations cap to prevent runaway loops", async () => {
@@ -142,7 +160,10 @@ test("DemoProvider enforces maxIterations cap to prevent runaway loops", async (
 	});
 
 	assert.ok(result);
-	assert.ok(iterations <= 3, `iterations (${iterations}) should not exceed maxIterations (3)`);
+	assert.ok(
+		iterations <= 3,
+		`iterations (${iterations}) should not exceed maxIterations (3)`,
+	);
 });
 
 test("detectToolIntent parses natural language queries into correct tool calls", () => {

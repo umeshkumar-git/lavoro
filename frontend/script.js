@@ -58,8 +58,7 @@ const assistantData = {
 			{
 				from: "manager@company.com",
 				subject: "Q4 Goals Discussion",
-				preview:
-					"Please review the proposed goals before our afternoon sync.",
+				preview: "Please review the proposed goals before our afternoon sync.",
 				date: "Today, 8:15 AM",
 				priority: "high",
 				unread: true,
@@ -93,23 +92,19 @@ const assistantData = {
 		},
 		planner: {
 			label: "Day Planner",
-			description:
-				"Time-blocked daily schedule and dedicated focus intervals.",
+			description: "Time-blocked daily schedule and dedicated focus intervals.",
 		},
 		tasks: {
 			label: "Task Prioritization",
-			description:
-				"Eisenhower Matrix task breakdown and sequencing next actions.",
+			description: "Eisenhower Matrix task breakdown and sequencing next actions.",
 		},
 		email: {
 			label: "Email Triage",
-			description:
-				"Summarize inbox messages and draft concise responses.",
+			description: "Summarize inbox messages and draft concise responses.",
 		},
 		summary: {
 			label: "Executive Summary",
-			description:
-				"End-of-day retrospective and productivity accomplishments.",
+			description: "End-of-day retrospective and productivity accomplishments.",
 		},
 	},
 };
@@ -164,9 +159,7 @@ function bindGlobalEvents() {
 	});
 
 	// Theme Toggle Button
-	document
-		.getElementById("themeToggleBtn")
-		?.addEventListener("click", toggleTheme);
+	document.getElementById("themeToggleBtn")?.addEventListener("click", toggleTheme);
 
 	// Settings & Profile Modal Triggers
 	document
@@ -197,11 +190,9 @@ function bindGlobalEvents() {
 	// Close modals on Escape key
 	document.addEventListener("keydown", (e) => {
 		if (e.key === "Escape") {
-			document
-				.querySelectorAll(".modal-backdrop:not([hidden])")
-				.forEach((el) => {
-					closeModal(el.id);
-				});
+			document.querySelectorAll(".modal-backdrop:not([hidden])").forEach((el) => {
+				closeModal(el.id);
+			});
 			closeModeMenu();
 		}
 	});
@@ -242,19 +233,13 @@ function bindGlobalEvents() {
 	});
 
 	// File Attachment Input
-	document
-		.getElementById("fileInput")
-		?.addEventListener("change", handleFileUpload);
+	document.getElementById("fileInput")?.addEventListener("change", handleFileUpload);
 
 	// Voice Input Button
-	document
-		.getElementById("voiceBtn")
-		?.addEventListener("click", toggleVoiceInput);
+	document.getElementById("voiceBtn")?.addEventListener("click", toggleVoiceInput);
 
 	// Stop Streaming Button
-	document
-		.getElementById("stopBtn")
-		?.addEventListener("click", stopStreaming);
+	document.getElementById("stopBtn")?.addEventListener("click", stopStreaming);
 
 	// New Chat / Reset Header Button
 	document
@@ -280,7 +265,9 @@ function bindGlobalEvents() {
 			const targetMode = chip.dataset.quickMode;
 			if (targetMode) {
 				setMode(targetMode);
-				showToast(`AI mode set to: ${assistantData.modes[targetMode]?.label || targetMode}`);
+				showToast(
+					`AI mode set to: ${assistantData.modes[targetMode]?.label || targetMode}`,
+				);
 			}
 		});
 	});
@@ -296,10 +283,7 @@ function bindGlobalEvents() {
 			state.taskFilter = tab.dataset.taskFilter;
 			document.querySelectorAll("[data-task-filter]").forEach((t) => {
 				t.classList.toggle("active", t === tab);
-				t.setAttribute(
-					"aria-selected",
-					t === tab ? "true" : "false",
-				);
+				t.setAttribute("aria-selected", t === tab ? "true" : "false");
 			});
 			renderTasksView();
 		});
@@ -311,25 +295,19 @@ function bindGlobalEvents() {
 		?.addEventListener("submit", handleCreateReminder);
 
 	// Planner "Let Lavoro plan my day" Button
-	document
-		.getElementById("aiPlanDayBtn")
-		?.addEventListener("click", handleAiPlanDay);
+	document.getElementById("aiPlanDayBtn")?.addEventListener("click", handleAiPlanDay);
 
 	// Briefing Buttons
-	document
-		.getElementById("refreshBriefingBtn")
-		?.addEventListener("click", async () => {
-			await loadPlannerData();
-			renderBriefingView();
-			showToast("Briefing refreshed.");
-		});
-	document
-		.getElementById("askAiBriefingBtn")
-		?.addEventListener("click", () => {
-			setView("assistant");
-			setMode("briefing");
-			sendMessage("Deliver my morning briefing.");
-		});
+	document.getElementById("refreshBriefingBtn")?.addEventListener("click", async () => {
+		await loadPlannerData();
+		renderBriefingView();
+		showToast("Briefing refreshed.");
+	});
+	document.getElementById("askAiBriefingBtn")?.addEventListener("click", () => {
+		setView("assistant");
+		setMode("briefing");
+		sendMessage("Deliver my morning briefing.");
+	});
 
 	// Knowledge Search Form
 	document
@@ -340,22 +318,14 @@ function bindGlobalEvents() {
 		?.addEventListener("click", clearKnowledgeSearch);
 
 	// Add Document Form in Modal
-	document
-		.getElementById("addDocForm")
-		?.addEventListener("submit", handleAddDocument);
+	document.getElementById("addDocForm")?.addEventListener("submit", handleAddDocument);
 
 	// Profile Form
-	document
-		.getElementById("profileForm")
-		?.addEventListener("submit", handleSaveProfile);
+	document.getElementById("profileForm")?.addEventListener("submit", handleSaveProfile);
 
 	// Demo Auth Actions
-	document
-		.getElementById("demoLoginBtn")
-		?.addEventListener("click", handleDemoLogin);
-	document
-		.getElementById("logoutBtn")
-		?.addEventListener("click", handleResetSession);
+	document.getElementById("demoLoginBtn")?.addEventListener("click", handleDemoLogin);
+	document.getElementById("logoutBtn")?.addEventListener("click", handleResetSession);
 
 	// Refresh Dashboard Button
 	document
@@ -551,7 +521,10 @@ async function loadModes() {
 			}
 		}
 	} catch (error) {
-		console.warn("Lavoro: AI modes endpoint unavailable, using defaults:", error.message);
+		console.warn(
+			"Lavoro: AI modes endpoint unavailable, using defaults:",
+			error.message,
+		);
 	}
 }
 
@@ -670,7 +643,7 @@ async function readServerStream(body, messageElement) {
 			let payload;
 			try {
 				payload = JSON.parse(raw);
-			} catch (_) {
+			} catch {
 				continue;
 			}
 
@@ -713,10 +686,7 @@ async function readServerStream(body, messageElement) {
 	}
 
 	if (!fullText.trim() && !toolPillsHtml) {
-		updateMessage(
-			messageElement,
-			"I didn't receive a response. Please try again.",
-		);
+		updateMessage(messageElement, "I didn't receive a response. Please try again.");
 	}
 }
 
@@ -772,9 +742,7 @@ function updateMessage(message, content, model) {
 	const contentElement = message.querySelector(".message-content");
 	if (meta && model) meta.textContent = model;
 	if (contentElement) {
-		contentElement.innerHTML = content
-			? renderMarkdown(content)
-			: renderThinking();
+		contentElement.innerHTML = content ? renderMarkdown(content) : renderThinking();
 		attachCodeCopyButtons(contentElement);
 	}
 	scrollChatToBottom();
@@ -791,9 +759,7 @@ function updateMessageWithTools(message, toolPillsHtml, content, model) {
 	if (meta && model) meta.textContent = model;
 	if (tray) tray.innerHTML = toolPillsHtml;
 	if (contentElement) {
-		contentElement.innerHTML = content
-			? renderMarkdown(content)
-			: renderThinking();
+		contentElement.innerHTML = content ? renderMarkdown(content) : renderThinking();
 		attachCodeCopyButtons(contentElement);
 	}
 	scrollChatToBottom();
@@ -862,8 +828,7 @@ function toggleVoiceInput() {
 	const voiceBtn = document.getElementById("voiceBtn");
 	const input = document.getElementById("userInput");
 
-	const SpeechRecognition =
-		window.SpeechRecognition || window.webkitSpeechRecognition;
+	const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 	if (!SpeechRecognition) {
 		showToast("Speech recognition is not supported in this browser.");
@@ -893,9 +858,7 @@ function toggleVoiceInput() {
 		recognition.onresult = (event) => {
 			const transcript = event.results[0][0].transcript;
 			if (input && transcript) {
-				input.value = input.value
-					? `${input.value} ${transcript}`
-					: transcript;
+				input.value = input.value ? `${input.value} ${transcript}` : transcript;
 				autoGrowTextarea();
 			}
 		};
@@ -912,7 +875,7 @@ function toggleVoiceInput() {
 
 		state.recognition = recognition;
 		recognition.start();
-	} catch (err) {
+	} catch {
 		showToast("Could not access microphone.");
 	}
 }
@@ -954,13 +917,10 @@ function renderAttachmentTray() {
 			<span>📄 ${escapeHtml(attachment.name)}</span>
 			<span class="attachment-chip-remove" data-idx="${idx}" title="Remove file">✕</span>
 		`;
-		chip.querySelector(".attachment-chip-remove")?.addEventListener(
-			"click",
-			() => {
-				state.attachments.splice(idx, 1);
-				renderAttachmentTray();
-			},
-		);
+		chip.querySelector(".attachment-chip-remove")?.addEventListener("click", () => {
+			state.attachments.splice(idx, 1);
+			renderAttachmentTray();
+		});
 		tray.appendChild(chip);
 	});
 }
@@ -983,9 +943,7 @@ function renderTasksView() {
 	if (state.taskFilter === "high") {
 		filtered = tasks.filter((t) => normalizePriority(t.priority) === "high");
 	} else if (state.taskFilter === "medium") {
-		filtered = tasks.filter(
-			(t) => normalizePriority(t.priority) === "medium",
-		);
+		filtered = tasks.filter((t) => normalizePriority(t.priority) === "medium");
 	} else if (state.taskFilter === "completed") {
 		filtered = tasks.filter((t) => t.status === "done");
 	}
@@ -1108,7 +1066,7 @@ async function handleCreateTask(e) {
 		renderTasksView();
 		loadDashboardMetrics();
 		showToast("Task added.");
-	} catch (err) {
+	} catch {
 		showToast("Could not save task to backend.");
 	}
 }
@@ -1123,9 +1081,7 @@ function renderPlannerView() {
 	}
 
 	const events = assistantData.calendar.events || [];
-	const tasks = (assistantData.tasks.items || []).filter(
-		(t) => t.status !== "done",
-	);
+	const tasks = (assistantData.tasks.items || []).filter((t) => t.status !== "done");
 	const timeline = buildTimeline(events, tasks);
 
 	if (timelineEl) {
@@ -1208,9 +1164,7 @@ function renderRemindersView() {
 		btn.addEventListener("click", () => {
 			const remId = btn.dataset.reminderId;
 			const action = btn.dataset.action;
-			const reminder = assistantData.reminders.items.find(
-				(r) => r.id === remId,
-			);
+			const reminder = assistantData.reminders.items.find((r) => r.id === remId);
 			if (!reminder) return;
 
 			if (action === "toggle-reminder") {
@@ -1218,8 +1172,9 @@ function renderRemindersView() {
 				renderRemindersView();
 				loadDashboardMetrics();
 			} else if (action === "delete-reminder") {
-				assistantData.reminders.items =
-					assistantData.reminders.items.filter((r) => r.id !== remId);
+				assistantData.reminders.items = assistantData.reminders.items.filter(
+					(r) => r.id !== remId,
+				);
 				renderRemindersView();
 				loadDashboardMetrics();
 				showToast("Reminder deleted.");
@@ -1254,7 +1209,7 @@ async function handleCreateReminder(e) {
 		renderRemindersView();
 		loadDashboardMetrics();
 		showToast("Reminder scheduled.");
-	} catch (err) {
+	} catch {
 		showToast("Could not schedule reminder.");
 	}
 }
@@ -1298,9 +1253,7 @@ function renderBriefingView() {
 	if (tasksBox) {
 		const highTasks = (assistantData.tasks.items || [])
 			.filter(
-				(t) =>
-					normalizePriority(t.priority) === "high" &&
-					t.status !== "done",
+				(t) => normalizePriority(t.priority) === "high" && t.status !== "done",
 			)
 			.slice(0, 3);
 
@@ -1377,13 +1330,15 @@ async function handleKnowledgeSearch(e) {
 	if (!resultsStack || !resultsList) return;
 
 	resultsStack.hidden = false;
-	resultsList.innerHTML = '<div style="padding: 12px; color: var(--text-muted); font-size: 0.85rem;">Searching knowledge memory...</div>';
+	resultsList.innerHTML =
+		'<div style="padding: 12px; color: var(--text-muted); font-size: 0.85rem;">Searching knowledge memory...</div>';
 
 	try {
 		const res = await apiPost("/api/rag/query", { query, limit: 5 });
 		const results = res.results || [];
 		if (!results.length) {
-			resultsList.innerHTML = '<div style="padding: 12px; color: var(--text-muted); font-size: 0.85rem;">No direct matches found in knowledge memory.</div>';
+			resultsList.innerHTML =
+				'<div style="padding: 12px; color: var(--text-muted); font-size: 0.85rem;">No direct matches found in knowledge memory.</div>';
 			return;
 		}
 
@@ -1400,8 +1355,9 @@ async function handleKnowledgeSearch(e) {
 		`,
 			)
 			.join("");
-	} catch (err) {
-		resultsList.innerHTML = '<div style="padding: 12px; color: var(--text-muted); font-size: 0.85rem;">Search service is temporarily unavailable.</div>';
+	} catch {
+		resultsList.innerHTML =
+			'<div style="padding: 12px; color: var(--text-muted); font-size: 0.85rem;">Search service is temporarily unavailable.</div>';
 	}
 }
 
@@ -1445,7 +1401,7 @@ async function handleAddDocument(e) {
 		contentInput.value = "";
 		renderKnowledgeView();
 		showToast("Document indexed into knowledge base.");
-	} catch (err) {
+	} catch {
 		showToast("Could not index document.");
 	}
 }
@@ -1491,9 +1447,7 @@ function renderDashboardView() {
 	const completed = tasks.filter((t) => t.status === "done").length;
 	const total = tasks.length;
 	const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
-	const reminders = (assistantData.reminders.items || []).filter(
-		(r) => !r.done,
-	).length;
+	const reminders = (assistantData.reminders.items || []).filter((r) => !r.done).length;
 
 	if (grid) {
 		grid.innerHTML = `
@@ -1521,15 +1475,11 @@ function renderDashboardView() {
 	}
 
 	if (bars) {
-		const high = tasks.filter(
-			(t) => normalizePriority(t.priority) === "high",
-		).length;
+		const high = tasks.filter((t) => normalizePriority(t.priority) === "high").length;
 		const med = tasks.filter(
 			(t) => normalizePriority(t.priority) === "medium",
 		).length;
-		const low = tasks.filter(
-			(t) => normalizePriority(t.priority) === "low",
-		).length;
+		const low = tasks.filter((t) => normalizePriority(t.priority) === "low").length;
 
 		const maxCount = Math.max(high, med, low, 1);
 
@@ -1596,7 +1546,10 @@ async function loadProfile() {
 			populateProfileForm();
 		}
 	} catch (error) {
-		console.warn("Lavoro: Profile endpoint unavailable, using defaults:", error.message);
+		console.warn(
+			"Lavoro: Profile endpoint unavailable, using defaults:",
+			error.message,
+		);
 	}
 }
 
@@ -1755,9 +1708,7 @@ function buildAssistantContext() {
 	return {
 		weather: assistantData.weather.summary,
 		calendarEvents: assistantData.calendar.events,
-		importantEmails: assistantData.emails.items.filter(
-			(e) => e.priority === "high",
-		),
+		importantEmails: assistantData.emails.items.filter((e) => e.priority === "high"),
 		tasks: assistantData.tasks.items,
 		reminders: assistantData.reminders.items,
 		profile: state.profile,
@@ -1991,9 +1942,7 @@ function getApiUrl() {
 	const { hostname, protocol, port } = window.location;
 	if (protocol === "file:") return "http://localhost:10000";
 	if (hostname === "localhost" || hostname === "127.0.0.1") {
-		return port === "10000"
-			? window.location.origin
-			: "http://localhost:10000";
+		return port === "10000" ? window.location.origin : "http://localhost:10000";
 	}
 	if (hostname === "lavoro.umeshshah.in" || hostname === "www.umeshshah.in") {
 		return "https://api.lavoro.umeshshah.in";

@@ -133,7 +133,9 @@ async function runEvaluations() {
 	});
 
 	const isLiveModel = primaryProvider.isConfigured();
-	console.log(`Execution Mode: ${isLiveModel ? "Live Gemini Model" : "Deterministic Demo Provider"}`);
+	console.log(
+		`Execution Mode: ${isLiveModel ? "Live Gemini Model" : "Deterministic Demo Provider"}`,
+	);
 	console.log(`Evaluating ${EVAL_CASES.length} benchmark test cases...\n`);
 
 	const results = [];
@@ -148,9 +150,7 @@ async function runEvaluations() {
 		const durationMs = Date.now() - startTime;
 
 		const predictedTool =
-			response.tools && response.tools.length > 0
-				? response.tools[0].tool
-				: "none";
+			response.tools && response.tools.length > 0 ? response.tools[0].tool : "none";
 
 		const isCorrect = predictedTool === testCase.expectedTool;
 		if (isCorrect) passed++;
@@ -169,7 +169,9 @@ async function runEvaluations() {
 
 	const accuracy = ((passed / EVAL_CASES.length) * 100).toFixed(1);
 	console.log("\n-------------------------------------------------");
-	console.log(`Evaluation Completed: ${passed}/${EVAL_CASES.length} Passed (${accuracy}% Accuracy)`);
+	console.log(
+		`Evaluation Completed: ${passed}/${EVAL_CASES.length} Passed (${accuracy}% Accuracy)`,
+	);
 	console.log("-------------------------------------------------\n");
 
 	generateEvalsMarkdown(results, accuracy, isLiveModel);

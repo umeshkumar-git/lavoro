@@ -29,7 +29,9 @@ function resolveDbPath(url) {
 	if (url === null) return null;
 	const raw = url || process.env.DATABASE_URL || process.env.SQLITE_PATH;
 	if (!raw) {
-		return isTestEnv() ? ":memory:" : path.resolve(__dirname, "../../../data/lavoro.db");
+		return isTestEnv()
+			? ":memory:"
+			: path.resolve(__dirname, "../../../data/lavoro.db");
 	}
 
 	const trimmed = raw.trim();
@@ -67,7 +69,9 @@ function initDatabase(options = {}) {
 	if (_db) {
 		try {
 			_db.close();
-		} catch (_) { }
+		} catch {
+			/* ignore close error */
+		}
 		_db = null;
 	}
 
@@ -127,7 +131,9 @@ function closeDatabase() {
 	if (_db) {
 		try {
 			_db.close();
-		} catch (_) { }
+		} catch {
+			/* ignore close error */
+		}
 		_db = null;
 	}
 }
