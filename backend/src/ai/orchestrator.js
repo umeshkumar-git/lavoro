@@ -73,6 +73,7 @@ class AIOrchestrator {
 		let model = "demo";
 		let streamed = false;
 		const executedTools = [];
+		const signal = request.signal;
 
 		if (this.primaryProvider?.isConfigured?.()) {
 			try {
@@ -85,18 +86,21 @@ class AIOrchestrator {
 							...ctx,
 							projectRoot: prepared.projectRoot,
 						}),
+					signal,
 				})) {
+					if (signal?.aborted) return;
 					streamed = true;
 					if (event.type === "tool") {
 						executedTools.push(event);
 						yield event;
-					} else if (event.type === "chunk") {
+					} else if (event.type === "chunk" || event.type === "token") {
 						model = event.model;
 						fullText += event.text;
 						yield event;
 					}
 				}
 			} catch (error) {
+				if (signal?.aborted) return;
 				console.error(
 					"Primary streamAgentLoop failed; falling back to DemoProvider:",
 					error.message,
@@ -104,7 +108,7 @@ class AIOrchestrator {
 			}
 		}
 
-		if (!streamed) {
+		if (!streamed && !signal?.aborted) {
 			for await (const event of this.fallbackProvider.streamAgentLoop({
 				prompt: prepared.prompt,
 				sessionId: prepared.sessionId,
@@ -114,17 +118,21 @@ class AIOrchestrator {
 						projectRoot: prepared.projectRoot,
 					}),
 				metadata: prepared.metadata,
+				signal,
 			})) {
+				if (signal?.aborted) return;
 				if (event.type === "tool") {
 					executedTools.push(event);
 					yield event;
-				} else if (event.type === "chunk") {
+				} else if (event.type === "chunk" || event.type === "token") {
 					model = event.model;
 					fullText += event.text;
 					yield event;
 				}
 			}
 		}
+
+		if (signal?.aborted) return;
 
 		this.recordExchange(prepared, fullText, executedTools);
 
