@@ -95,9 +95,8 @@ export function renderMessageContent(content, role = "assistant") {
 	if (markedLib?.parse && purifyLib?.sanitize) {
 		const parsed = markedLib.parse(raw, { gfm: true, breaks: true });
 		div.innerHTML = purifyLib.sanitize(parsed);
-	} else if (markedLib?.parse) {
-		div.innerHTML = markedLib.parse(raw, { gfm: true, breaks: true });
 	} else {
+		// Never inject unsanitized HTML if DOMPurify is unavailable
 		div.textContent = raw;
 	}
 
