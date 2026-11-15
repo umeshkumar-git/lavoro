@@ -304,7 +304,7 @@ export async function sendMessage(promptOverride, callbacks = {}) {
 		const token = getAccessToken();
 		if (token) headers.Authorization = `Bearer ${token}`;
 
-		const res = await fetch(`${API_URL}/api/ai/stream`, {
+		const res = await fetch(`${API_URL}/api/chat/stream`, {
 			method: "POST",
 			headers,
 			body: JSON.stringify({
@@ -347,6 +347,7 @@ async function readServerStream(body, messageElement, callbacks = {}) {
 	let buffer = "";
 	let fullText = "";
 	const toolItems = [];
+	const contentDiv = messageElement.querySelector(".message-content");
 
 	while (true) {
 		const { value, done } = await reader.read();
@@ -356,48 +357,78 @@ async function readServerStream(body, messageElement, callbacks = {}) {
 		buffer = events.pop() || "";
 
 		for (const event of events) {
-			const raw = event
-				.split("\n")
-				.find((l) => l.startsWith("data:"))
-				?.replace(/^data:\s?/, "")
-				.trim();
-			if (!raw) continue;
+			const lines = event.split("\n");
+			let eventType = "token";
+			let dataStr = "";
+
+			for (const line of lines) {
+				if (line.startsWith("event:")) {
+					eventType = line.slice(6).trim();
+				} else if (line.startsWith("data:")) {
+					dataStr = line.replace(/^data:\s?/, "").trim();
+				}
+			}
+
+			if (!dataStr) continue;
 			let payload;
 			try {
-				payload = JSON.parse(raw);
+				payload = JSON.parse(dataStr);
 			} catch {
 				continue;
 			}
 
-			if (payload.type === "tool" && payload.message) {
+			if (eventType === "tool" || payload.type === "tool") {
 				const humanMsg = formatToolExecutionMessage(
 					payload.tool,
 					payload.message,
 				);
 				toolItems.push(humanMsg);
-				updateMessageWithTools(messageElement, toolItems, fullText, payload.tool);
+				const tray = messageElement.querySelector(".tool-activity-tray");
+				if (tray) {
+					tray.replaceChildren(
+						...toolItems.map((item) =>
+							el("div", "tool-activity-pill completed", null, [
+								el("span", "tool-icon", "✓"),
+								el("span", null, item),
+							]),
+						),
+					);
+				}
 				callbacks.onToolExecuted?.(payload.tool);
-			} else if (payload.type === "chunk") {
-				fullText += payload.text || "";
-				updateMessageWithTools(
-					messageElement,
-					toolItems,
-					fullText,
-					payload.model,
-				);
-			} else if (payload.type === "error") {
+			} else if (
+				eventType === "token" ||
+				payload.type === "token" ||
+				payload.type === "chunk"
+			) {
+				const chunk = payload.text || payload.token || "";
+				fullText += chunk;
+				// Render tokens as they arrive as plain text without parsing markdown on every token
+				if (contentDiv) {
+					contentDiv.textContent = fullText;
+				}
+				scrollChatToBottom();
+			} else if (eventType === "error" || payload.type === "error") {
 				updateMessage(
 					messageElement,
-					payload.message || "An error occurred with this request.",
+					payload.error || payload.message || "An error occurred with this request.",
 				);
-			} else if (payload.type === "done") {
+			} else if (eventType === "done" || payload.type === "done") {
 				messageElement.classList.remove("streaming");
 			}
 		}
 	}
-	if (!fullText.trim() && !toolItems.length) {
+
+	// Re-render sanitized markdown once the stream completes
+	if (fullText.trim()) {
+		const rendered = renderMessageContent(fullText, "assistant");
+		const currentContent = messageElement.querySelector(".message-content");
+		if (currentContent) {
+			currentContent.replaceWith(rendered);
+		}
+	} else if (!toolItems.length) {
 		updateMessage(messageElement, "I didn't receive a response. Please try again.");
 	}
+	messageElement.classList.remove("streaming");
 }
 
 export function renderAttachmentTray() {

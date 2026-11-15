@@ -65,6 +65,7 @@ const ai = new AIOrchestrator({
 	fallbackProvider,
 	getProjectStructure: () => getProjectStructure(projectRoot),
 });
+app.ai = ai;
 
 if (primaryProvider.isConfigured()) {
 	logger.info({ model: GEMINI_MODEL }, "Gemini configured.");
@@ -290,41 +291,75 @@ async function handleChatRequest(req, res) {
 app.post("/api/ai/chat", aiRateLimiter, validateBody(chatMessageSchema), handleChatRequest);
 app.post("/api/chat", aiRateLimiter, validateBody(chatMessageSchema), handleChatRequest);
 
-app.post("/api/ai/stream", aiRateLimiter, validateBody(chatMessageSchema), async (req, res) => {
+async function handleChatStream(req, res) {
 	const startedAt = Date.now();
 	const sessionId = getSessionId(req);
+
 	res.writeHead(200, {
 		"Content-Type": "text/event-stream; charset=utf-8",
 		"Cache-Control": "no-cache, no-transform",
 		Connection: "keep-alive",
 	});
+	if (typeof res.flushHeaders === "function") {
+		res.flushHeaders();
+	}
+
+	const abortController = new AbortController();
+	const onDisconnect = () => {
+		if (!res.writableEnded) {
+			abortController.abort();
+		}
+	};
+	req.on("close", onDisconnect);
+	res.on("close", onDisconnect);
 
 	try {
 		for await (const event of ai.stream({
 			...req.body,
 			sessionId,
+			signal: abortController.signal,
 		})) {
-			res.write(`data: ${JSON.stringify(event)}\n\n`);
-			if (event.type === "done" && !process.env.BENCHMARK_MODE) {
-				console.log("ai.stream", {
-					mode: event.mode,
-					model: event.model,
-					latencyMs: event.latencyMs,
-					requestLatencyMs: Date.now() - startedAt,
-				});
+			if (abortController.signal.aborted || res.writableEnded) {
+				break;
+			}
+
+			if (event.type === "chunk" || event.type === "token") {
+				res.write(
+					`event: token\ndata: ${JSON.stringify({ text: event.text, type: "token" })}\n\n`,
+				);
+			} else if (event.type === "tool") {
+				res.write(`event: tool\ndata: ${JSON.stringify(event)}\n\n`);
+			} else if (event.type === "done") {
+				if (!process.env.BENCHMARK_MODE) {
+					console.log("chat.stream done", {
+						mode: event.mode,
+						model: event.model,
+						latencyMs: event.latencyMs,
+						requestLatencyMs: Date.now() - startedAt,
+					});
+				}
+				res.write(`event: done\ndata: ${JSON.stringify(event)}\n\n`);
 			}
 		}
 	} catch (error) {
-		res.write(
-			`data: ${JSON.stringify({
-				type: "error",
-				message: publicErrorMessage(error),
-			})}\n\n`,
-		);
+		if (!abortController.signal.aborted && !res.writableEnded) {
+			res.write(
+				`event: error\ndata: ${JSON.stringify({
+					type: "error",
+					error: publicErrorMessage(error),
+					message: publicErrorMessage(error),
+				})}\n\n`,
+			);
+		}
 	} finally {
-		res.end();
+		if (!res.writableEnded) {
+			res.end();
+		}
 	}
-});
+}
+
+app.post("/api/ai/stream", aiRateLimiter, validateBody(chatMessageSchema), handleChatStream);
+app.post("/api/chat/stream", aiRateLimiter, validateBody(chatMessageSchema), handleChatStream);
 
 function checkProjectToolsEnabled(req, res, next) {
 	const isEnabled =

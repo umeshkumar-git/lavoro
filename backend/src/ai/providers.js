@@ -108,10 +108,44 @@ class GeminiProvider {
 		);
 	}
 
-	async *streamAgentLoop({ prompt, sessionId, maxIterations = 4, executeTool }) {
+	async *streamAgentLoop({
+		prompt,
+		sessionId,
+		maxIterations = 4,
+		executeTool,
+		signal,
+	}) {
 		if (!this.client) return;
 
-		// Execute the agent tool loop first to gather all tool observations
+		for (const modelName of this.modelNames) {
+			if (signal?.aborted) return;
+			try {
+				const model = this.client.getGenerativeModel({
+					model: modelName,
+					tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
+				});
+
+				if (typeof model.generateContentStream === "function") {
+					const streamResult = await model.generateContentStream(prompt, {
+						signal,
+					});
+					for await (const chunk of streamResult.stream) {
+						if (signal?.aborted) return;
+						const chunkText =
+							typeof chunk.text === "function" ? chunk.text() : chunk.text;
+						if (chunkText) {
+							yield { type: "token", text: chunkText, model: modelName };
+						}
+					}
+					return;
+				}
+			} catch (err) {
+				if (signal?.aborted) return;
+				console.error(`Gemini stream failed on ${modelName}:`, err.message);
+			}
+		}
+
+		// Fallback to agent loop if generateContentStream is not directly implemented
 		const toolEvents = [];
 		const result = await this.runAgentLoop({
 			prompt,
@@ -123,6 +157,7 @@ class GeminiProvider {
 
 		// Yield tool execution events first
 		for (const event of toolEvents) {
+			if (signal?.aborted) return;
 			yield {
 				type: "tool",
 				tool: event.tool,
@@ -131,9 +166,10 @@ class GeminiProvider {
 			};
 		}
 
-		// Chunked delivery for UI/UX pacing, not token-level model streaming
+		// Chunked delivery for UI/UX pacing
 		const chunks = result.text.match(/.{1,60}(\s|$)/g) || [result.text];
 		for (const chunk of chunks) {
+			if (signal?.aborted) return;
 			yield { type: "chunk", text: chunk, model: result.model };
 		}
 	}
@@ -170,7 +206,7 @@ class DemoProvider {
 		};
 	}
 
-	async *streamAgentLoop({ prompt, sessionId, executeTool, metadata = {} }) {
+	async *streamAgentLoop({ prompt, sessionId, executeTool, metadata = {}, signal }) {
 		const toolEvents = [];
 		const result = await this.runAgentLoop({
 			prompt,
@@ -181,6 +217,7 @@ class DemoProvider {
 		});
 
 		for (const event of toolEvents) {
+			if (signal?.aborted) return;
 			yield {
 				type: "tool",
 				tool: event.tool,
@@ -189,9 +226,10 @@ class DemoProvider {
 			};
 		}
 
-		// Chunked delivery for UI/UX pacing, not token-level model streaming
+		// Chunked delivery for UI/UX pacing
 		const chunks = result.text.match(/.{1,60}(\s|$)/g) || [result.text];
 		for (const chunk of chunks) {
+			if (signal?.aborted) return;
 			yield { type: "chunk", text: chunk, model: "demo" };
 		}
 	}
