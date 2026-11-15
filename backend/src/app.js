@@ -25,7 +25,7 @@ const {
 	updateProfile,
 } = require("./data/store");
 const db = require("./db");
-const { createRateLimiter } = require("./middleware/rateLimit");
+const { createRateLimiter, aiRateLimiter } = require("./middleware/rateLimit");
 const { validateBody } = require("./middleware/validation");
 const { authenticate, requireRole } = require("./middleware/auth");
 const { USER_ROLES } = require("./shared/constants");
@@ -255,7 +255,7 @@ app.get("/api/plans", (req, res) => {
 	res.json({ success: true, plans: getPlans(getSessionId(req)) });
 });
 
-app.post("/api/plans", validateBody(planCreateSchema), (req, res) => {
+app.post("/api/plans", aiRateLimiter, validateBody(planCreateSchema), (req, res) => {
 	try {
 		const plan = createDailyPlan(getSessionId(req), req.body.prompt || "");
 		res.json({ success: true, plan });
@@ -287,10 +287,10 @@ async function handleChatRequest(req, res) {
 	}
 }
 
-app.post("/api/ai/chat", validateBody(chatMessageSchema), handleChatRequest);
-app.post("/api/chat", validateBody(chatMessageSchema), handleChatRequest);
+app.post("/api/ai/chat", aiRateLimiter, validateBody(chatMessageSchema), handleChatRequest);
+app.post("/api/chat", aiRateLimiter, validateBody(chatMessageSchema), handleChatRequest);
 
-app.post("/api/ai/stream", validateBody(chatMessageSchema), async (req, res) => {
+app.post("/api/ai/stream", aiRateLimiter, validateBody(chatMessageSchema), async (req, res) => {
 	const startedAt = Date.now();
 	const sessionId = getSessionId(req);
 	res.writeHead(200, {

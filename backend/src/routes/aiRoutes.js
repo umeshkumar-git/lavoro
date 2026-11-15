@@ -1,11 +1,16 @@
 const express = require("express");
 const { dailySummarySchema } = require("../shared/schemas");
 const { validateBody } = require("../middleware/validation");
+const { aiRateLimiter } = require("../middleware/rateLimit");
 const { generateExecutiveSummary } = require("../services/executiveSummaryService");
 
 const router = express.Router();
 
-router.post("/daily-summary", validateBody(dailySummarySchema), async (req, res) => {
+router.post(
+	"/daily-summary",
+	aiRateLimiter,
+	validateBody(dailySummarySchema),
+	async (req, res) => {
 	try {
 		const result = await generateExecutiveSummary({
 			tasks: req.body.tasks || [],
