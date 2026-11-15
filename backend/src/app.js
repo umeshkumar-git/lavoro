@@ -25,6 +25,7 @@ const {
 	updateProfile,
 } = require("./data/store");
 const db = require("./db");
+const { createRequestLogger } = require("./middleware/requestLogger");
 const { createRateLimiter, aiRateLimiter } = require("./middleware/rateLimit");
 const { validateBody } = require("./middleware/validation");
 const { authenticate, requireRole } = require("./middleware/auth");
@@ -80,19 +81,9 @@ if (process.env.NODE_ENV !== "production") {
 	});
 }
 
-app.use((req, res, next) => {
-	if (!process.env.BENCHMARK_MODE) {
-		logger.info(
-			{
-				method: req.method,
-				url: req.originalUrl,
-				host: req.headers.host,
-			},
-			"Incoming request",
-		);
-	}
-	next();
-});
+if (!process.env.BENCHMARK_MODE) {
+	app.use(createRequestLogger());
+}
 
 app.use(
 	helmet({
