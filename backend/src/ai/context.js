@@ -6,6 +6,7 @@ const {
 	getReminders,
 	getTasks,
 } = require("../data/store");
+const { orderTasksByPriorityAndDueDate } = require("./planner");
 
 /**
  * Builds the comprehensive productivity context for the AI agent.
@@ -20,7 +21,7 @@ function buildAssistantContext({
 	const profile = getProfile(sessionId);
 	const history = getConversation(sessionId).slice(-12);
 	const memories = getMemories(sessionId).slice(0, 8);
-	const tasks = getTasks(sessionId).slice(0, 8);
+	const tasks = orderTasksByPriorityAndDueDate(getTasks(sessionId)).slice(0, 8);
 	const reminders = getReminders(sessionId).slice(0, 8);
 	const plans = getPlans(sessionId).slice(0, 3);
 

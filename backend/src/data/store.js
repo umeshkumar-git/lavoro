@@ -1,4 +1,5 @@
 const { getDb } = require("../db");
+const { orderTasksByPriorityAndDueDate } = require("../ai/planner");
 
 const MAX_HISTORY_MESSAGES = 24;
 
@@ -407,8 +408,9 @@ function createDailyPlan(sessionId, prompt = "") {
 	const tasks = (session.tasks || []).filter(
 		(task) => task.status !== "done",
 	);
+	const orderedTasks = orderTasksByPriorityAndDueDate(tasks);
 	const reminders = (session.reminders || []).slice(0, 3);
-	const focus = tasks.slice(0, 3);
+	const focus = orderedTasks.slice(0, 3);
 	const summary = focus.length
 		? `Focus on ${focus.map((task) => task.title).join(", ")}.`
 		: "Plan your day around your core commitments and dedicated deep work intervals.";
