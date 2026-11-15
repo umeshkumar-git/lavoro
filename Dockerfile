@@ -1,5 +1,5 @@
-# Use Node.js 20 slim image
-FROM node:20-slim
+# Use Node.js 22 slim image (Node 22 required by better-sqlite3@13+)
+FROM node:22-slim
 
 # Set working directory
 WORKDIR /app
@@ -11,6 +11,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     g++ \
     curl \
     && rm -rf /var/lib/apt/lists/*
+
+# Invalidate cache for npm install
+ARG CACHEBUST=2
 
 # Copy root and backend package files
 COPY package*.json ./
