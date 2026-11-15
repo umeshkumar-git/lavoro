@@ -264,7 +264,7 @@ app.post("/api/plans", validateBody(planCreateSchema), (req, res) => {
 	}
 });
 
-app.post("/api/ai/chat", validateBody(chatMessageSchema), async (req, res) => {
+async function handleChatRequest(req, res) {
 	const startedAt = Date.now();
 	try {
 		const result = await ai.generate({
@@ -285,7 +285,10 @@ app.post("/api/ai/chat", validateBody(chatMessageSchema), async (req, res) => {
 	} catch (error) {
 		sendError(res, error);
 	}
-});
+}
+
+app.post("/api/ai/chat", validateBody(chatMessageSchema), handleChatRequest);
+app.post("/api/chat", validateBody(chatMessageSchema), handleChatRequest);
 
 app.post("/api/ai/stream", validateBody(chatMessageSchema), async (req, res) => {
 	const startedAt = Date.now();
