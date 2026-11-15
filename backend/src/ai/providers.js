@@ -1,4 +1,5 @@
 const { TOOL_DECLARATIONS, formatToolMessage } = require("./tools");
+const { callGemini } = require("../services/geminiService");
 
 class GeminiProvider {
 	constructor({ apiKey, modelNames, GoogleGenerativeAI }) {
@@ -28,12 +29,25 @@ class GeminiProvider {
 				});
 
 				const chat = model.startChat();
-				let response = await chat.sendMessage(prompt);
+				const geminiCall = await callGemini(({ signal }) =>
+					chat.sendMessage(prompt, { signal }),
+				);
+
+				if (!geminiCall.success && geminiCall.isFallback) {
+					return {
+						text: geminiCall.text,
+						model: modelName,
+						tools: [],
+					};
+				}
+
+				let response = geminiCall.raw;
+				let lastText = geminiCall.text;
 				let iteration = 0;
 				const toolHistory = [];
 
 				while (iteration < maxIterations) {
-					const calls = response.response.functionCalls();
+					const calls = response?.response?.functionCalls?.();
 					if (!calls || calls.length === 0) {
 						break;
 					}
@@ -64,11 +78,22 @@ class GeminiProvider {
 					}
 
 					iteration++;
-					response = await chat.sendMessage(functionResponses);
+					const nextCall = await callGemini(({ signal }) =>
+						chat.sendMessage(functionResponses, { signal }),
+					);
+					if (!nextCall.success && nextCall.isFallback) {
+						return {
+							text: nextCall.text,
+							model: modelName,
+							tools: toolHistory,
+						};
+					}
+					response = nextCall.raw;
+					lastText = nextCall.text;
 				}
 
 				return {
-					text: response.response.text(),
+					text: lastText,
 					model: modelName,
 					tools: toolHistory,
 				};
