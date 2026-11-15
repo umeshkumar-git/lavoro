@@ -15,7 +15,7 @@
 	--border-hover: rgba(15, 23, 42, 0.2);
 	--text-primary: #0f172a;
 	--text-secondary: #475569;
-	--text-muted: #94a3b8;
+	--text-muted: #64748b;
 	--accent: #3b82f6;
 	--accent-hover: #2563eb;
 	--accent-subtle: rgba(59, 130, 246, 0.08);
@@ -23,12 +23,12 @@
 	--accent-contrast: #ffffff;
 
 	/* Priority & Status */
-	--priority-high: #ef4444;
-	--priority-high-bg: rgba(239, 68, 68, 0.08);
-	--priority-med: #f59e0b;
-	--priority-med-bg: rgba(245, 158, 11, 0.08);
-	--priority-low: #10b981;
-	--priority-low-bg: rgba(16, 185, 129, 0.08);
+	--priority-high: #b91c1c;
+	--priority-high-bg: rgba(185, 28, 28, 0.08);
+	--priority-med: #92400e;
+	--priority-med-bg: rgba(180, 83, 9, 0.08);
+	--priority-low: #047857;
+	--priority-low-bg: rgba(4, 120, 87, 0.08);
 	--status-online: #10b981;
 	--status-offline: #ef4444;
 
@@ -1218,7 +1218,7 @@ a:focus-visible,
 	gap: 6px;
 	padding: 4px 8px;
 	font-size: 0.76rem;
-	color: var(--text-muted);
+	color: var(--text-secondary);
 	cursor: pointer;
 }
 
@@ -1436,7 +1436,7 @@ a:focus-visible,
 	border-radius: var(--radius-sm);
 	font-size: 0.84rem;
 	font-weight: 500;
-	color: var(--text-muted);
+	color: var(--text-secondary);
 	transition:
 		color var(--transition-fast),
 		background-color var(--transition-fast);
@@ -1548,7 +1548,7 @@ a:focus-visible,
 	gap: 8px;
 	margin-top: 4px;
 	font-size: 0.78rem;
-	color: var(--text-muted);
+	color: var(--text-secondary);
 }
 
 .priority-pill {
@@ -1586,7 +1586,7 @@ a:focus-visible,
 	padding: 5px 9px;
 	border-radius: var(--radius-sm);
 	font-size: 0.76rem;
-	color: var(--text-muted);
+	color: var(--text-secondary);
 	transition:
 		color var(--transition-fast),
 		background-color var(--transition-fast);
@@ -1598,7 +1598,7 @@ a:focus-visible,
 }
 
 .task-ai-breakdown-btn {
-	color: var(--accent);
+	color: var(--accent-hover);
 }
 
 .task-ai-breakdown-btn:hover {
@@ -2291,12 +2291,13 @@ a:focus-visible,
 
 .section-note {
 	font-size: 0.8rem;
-	color: var(--text-secondary);
+	color: var(--text-primary);
 	margin-bottom: 10px;
 }
 
 .inline-code {
 	font-family: monospace;
+	color: var(--text-primary);
 	background-color: var(--surface-subtle);
 	padding: 2px 6px;
 	border-radius: 4px;

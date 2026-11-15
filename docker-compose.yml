@@ -15,6 +15,7 @@ services:
       - NODE_ENV=production
       - DATABASE_URL=sqlite:///app/data/lavoro.db
       - JWT_SECRET=lavoro-production-secure-jwt-secret-at-least-32-chars-long
+      - AUTH_RATE_LIMIT_MAX=100
     volumes:
       - lavoro_data:/app/data
     healthcheck:

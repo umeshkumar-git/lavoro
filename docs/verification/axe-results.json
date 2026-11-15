@@ -1,0 +1,539 @@
+{
+  "timestamp": "2026-11-15T09:27:49.605Z",
+  "browser": "Chromium (Headless)",
+  "views": {
+    "tasks_view": {
+      "violationsCount": 0,
+      "criticalSeriousCount": 0,
+      "violations": [],
+      "passesCount": 40,
+      "passes": [
+        {
+          "id": "aria-allowed-attr",
+          "help": "Elements must only use supported ARIA attributes"
+        },
+        {
+          "id": "aria-allowed-role",
+          "help": "ARIA role should be appropriate for the element"
+        },
+        {
+          "id": "aria-conditional-attr",
+          "help": "ARIA attributes must be used as specified for the element's role"
+        },
+        {
+          "id": "aria-deprecated-role",
+          "help": "Deprecated ARIA roles must not be used"
+        },
+        {
+          "id": "aria-hidden-body",
+          "help": "aria-hidden=\"true\" must not be present on the document body"
+        },
+        {
+          "id": "aria-hidden-focus",
+          "help": "ARIA hidden element must not be focusable or contain focusable elements"
+        },
+        {
+          "id": "aria-prohibited-attr",
+          "help": "Elements must only use permitted ARIA attributes"
+        },
+        {
+          "id": "aria-required-attr",
+          "help": "Required ARIA attributes must be provided"
+        },
+        {
+          "id": "aria-required-children",
+          "help": "Certain ARIA roles must contain particular children"
+        },
+        {
+          "id": "aria-required-parent",
+          "help": "Certain ARIA roles must be contained by particular parents"
+        },
+        {
+          "id": "aria-roles",
+          "help": "ARIA roles used must conform to valid values"
+        },
+        {
+          "id": "aria-valid-attr-value",
+          "help": "ARIA attributes must conform to valid values"
+        },
+        {
+          "id": "aria-valid-attr",
+          "help": "ARIA attributes must conform to valid names"
+        },
+        {
+          "id": "button-name",
+          "help": "Buttons must have discernible text"
+        },
+        {
+          "id": "bypass",
+          "help": "Page must have means to bypass repeated blocks"
+        },
+        {
+          "id": "color-contrast",
+          "help": "Elements must meet minimum color contrast ratio thresholds"
+        },
+        {
+          "id": "document-title",
+          "help": "Documents must have <title> element to aid in navigation"
+        },
+        {
+          "id": "duplicate-id-aria",
+          "help": "IDs used in ARIA and labels must be unique"
+        },
+        {
+          "id": "empty-heading",
+          "help": "Headings should not be empty"
+        },
+        {
+          "id": "form-field-multiple-labels",
+          "help": "Form field must not have multiple label elements"
+        },
+        {
+          "id": "heading-order",
+          "help": "Heading levels should only increase by one"
+        },
+        {
+          "id": "html-has-lang",
+          "help": "<html> element must have a lang attribute"
+        },
+        {
+          "id": "html-lang-valid",
+          "help": "<html> element must have a valid value for the lang attribute"
+        },
+        {
+          "id": "image-alt",
+          "help": "Images must have alternative text"
+        },
+        {
+          "id": "image-redundant-alt",
+          "help": "Alternative text of images should not be repeated as text"
+        },
+        {
+          "id": "label-content-name-mismatch",
+          "help": "Elements must have their visible text as part of their accessible name"
+        },
+        {
+          "id": "label-title-only",
+          "help": "Form elements should have a visible label"
+        },
+        {
+          "id": "label",
+          "help": "Form elements must have labels"
+        },
+        {
+          "id": "landmark-banner-is-top-level",
+          "help": "Banner landmark should not be contained in another landmark"
+        },
+        {
+          "id": "landmark-main-is-top-level",
+          "help": "Main landmark should not be contained in another landmark"
+        },
+        {
+          "id": "landmark-no-duplicate-banner",
+          "help": "Document should not have more than one banner landmark"
+        },
+        {
+          "id": "landmark-no-duplicate-main",
+          "help": "Document should not have more than one main landmark"
+        },
+        {
+          "id": "landmark-one-main",
+          "help": "Document should have one main landmark"
+        },
+        {
+          "id": "landmark-unique",
+          "help": "Landmarks should have a unique role or role/label/title (i.e. accessible name) combination"
+        },
+        {
+          "id": "meta-viewport-large",
+          "help": "Users should be able to zoom and scale the text up to 500%"
+        },
+        {
+          "id": "meta-viewport",
+          "help": "Zooming and scaling must not be disabled"
+        },
+        {
+          "id": "nested-interactive",
+          "help": "Interactive controls must not be nested"
+        },
+        {
+          "id": "page-has-heading-one",
+          "help": "Page should contain a level-one heading"
+        },
+        {
+          "id": "region",
+          "help": "All page content should be contained by landmarks"
+        },
+        {
+          "id": "select-name",
+          "help": "Select element must have an accessible name"
+        }
+      ],
+      "incompleteCount": 2,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "help": "Elements must meet minimum color contrast ratio thresholds"
+        },
+        {
+          "id": "label-content-name-mismatch",
+          "help": "Elements must have their visible text as part of their accessible name"
+        }
+      ]
+    },
+    "login_modal": {
+      "violationsCount": 0,
+      "criticalSeriousCount": 0,
+      "violations": [],
+      "passesCount": 41,
+      "passes": [
+        {
+          "id": "aria-allowed-attr",
+          "help": "Elements must only use supported ARIA attributes"
+        },
+        {
+          "id": "aria-allowed-role",
+          "help": "ARIA role should be appropriate for the element"
+        },
+        {
+          "id": "aria-conditional-attr",
+          "help": "ARIA attributes must be used as specified for the element's role"
+        },
+        {
+          "id": "aria-deprecated-role",
+          "help": "Deprecated ARIA roles must not be used"
+        },
+        {
+          "id": "aria-dialog-name",
+          "help": "ARIA dialog and alertdialog nodes should have an accessible name"
+        },
+        {
+          "id": "aria-hidden-body",
+          "help": "aria-hidden=\"true\" must not be present on the document body"
+        },
+        {
+          "id": "aria-hidden-focus",
+          "help": "ARIA hidden element must not be focusable or contain focusable elements"
+        },
+        {
+          "id": "aria-prohibited-attr",
+          "help": "Elements must only use permitted ARIA attributes"
+        },
+        {
+          "id": "aria-required-attr",
+          "help": "Required ARIA attributes must be provided"
+        },
+        {
+          "id": "aria-roles",
+          "help": "ARIA roles used must conform to valid values"
+        },
+        {
+          "id": "aria-valid-attr-value",
+          "help": "ARIA attributes must conform to valid values"
+        },
+        {
+          "id": "aria-valid-attr",
+          "help": "ARIA attributes must conform to valid names"
+        },
+        {
+          "id": "button-name",
+          "help": "Buttons must have discernible text"
+        },
+        {
+          "id": "bypass",
+          "help": "Page must have means to bypass repeated blocks"
+        },
+        {
+          "id": "color-contrast",
+          "help": "Elements must meet minimum color contrast ratio thresholds"
+        },
+        {
+          "id": "document-title",
+          "help": "Documents must have <title> element to aid in navigation"
+        },
+        {
+          "id": "duplicate-id-aria",
+          "help": "IDs used in ARIA and labels must be unique"
+        },
+        {
+          "id": "empty-heading",
+          "help": "Headings should not be empty"
+        },
+        {
+          "id": "form-field-multiple-labels",
+          "help": "Form field must not have multiple label elements"
+        },
+        {
+          "id": "heading-order",
+          "help": "Heading levels should only increase by one"
+        },
+        {
+          "id": "html-has-lang",
+          "help": "<html> element must have a lang attribute"
+        },
+        {
+          "id": "html-lang-valid",
+          "help": "<html> element must have a valid value for the lang attribute"
+        },
+        {
+          "id": "image-alt",
+          "help": "Images must have alternative text"
+        },
+        {
+          "id": "image-redundant-alt",
+          "help": "Alternative text of images should not be repeated as text"
+        },
+        {
+          "id": "label-content-name-mismatch",
+          "help": "Elements must have their visible text as part of their accessible name"
+        },
+        {
+          "id": "label-title-only",
+          "help": "Form elements should have a visible label"
+        },
+        {
+          "id": "label",
+          "help": "Form elements must have labels"
+        },
+        {
+          "id": "landmark-banner-is-top-level",
+          "help": "Banner landmark should not be contained in another landmark"
+        },
+        {
+          "id": "landmark-main-is-top-level",
+          "help": "Main landmark should not be contained in another landmark"
+        },
+        {
+          "id": "landmark-no-duplicate-banner",
+          "help": "Document should not have more than one banner landmark"
+        },
+        {
+          "id": "landmark-no-duplicate-main",
+          "help": "Document should not have more than one main landmark"
+        },
+        {
+          "id": "landmark-one-main",
+          "help": "Document should have one main landmark"
+        },
+        {
+          "id": "landmark-unique",
+          "help": "Landmarks should have a unique role or role/label/title (i.e. accessible name) combination"
+        },
+        {
+          "id": "link-name",
+          "help": "Links must have discernible text"
+        },
+        {
+          "id": "meta-viewport-large",
+          "help": "Users should be able to zoom and scale the text up to 500%"
+        },
+        {
+          "id": "meta-viewport",
+          "help": "Zooming and scaling must not be disabled"
+        },
+        {
+          "id": "nested-interactive",
+          "help": "Interactive controls must not be nested"
+        },
+        {
+          "id": "page-has-heading-one",
+          "help": "Page should contain a level-one heading"
+        },
+        {
+          "id": "region",
+          "help": "All page content should be contained by landmarks"
+        },
+        {
+          "id": "scrollable-region-focusable",
+          "help": "Scrollable region must have keyboard access"
+        },
+        {
+          "id": "tabindex",
+          "help": "Elements should not have tabindex greater than zero"
+        }
+      ],
+      "incompleteCount": 2,
+      "incomplete": [
+        {
+          "id": "aria-prohibited-attr",
+          "help": "Elements must only use permitted ARIA attributes"
+        },
+        {
+          "id": "color-contrast",
+          "help": "Elements must meet minimum color contrast ratio thresholds"
+        }
+      ]
+    },
+    "chat_assistant": {
+      "violationsCount": 0,
+      "criticalSeriousCount": 0,
+      "violations": [],
+      "passesCount": 38,
+      "passes": [
+        {
+          "id": "aria-allowed-attr",
+          "help": "Elements must only use supported ARIA attributes"
+        },
+        {
+          "id": "aria-allowed-role",
+          "help": "ARIA role should be appropriate for the element"
+        },
+        {
+          "id": "aria-conditional-attr",
+          "help": "ARIA attributes must be used as specified for the element's role"
+        },
+        {
+          "id": "aria-deprecated-role",
+          "help": "Deprecated ARIA roles must not be used"
+        },
+        {
+          "id": "aria-hidden-body",
+          "help": "aria-hidden=\"true\" must not be present on the document body"
+        },
+        {
+          "id": "aria-hidden-focus",
+          "help": "ARIA hidden element must not be focusable or contain focusable elements"
+        },
+        {
+          "id": "aria-prohibited-attr",
+          "help": "Elements must only use permitted ARIA attributes"
+        },
+        {
+          "id": "aria-required-attr",
+          "help": "Required ARIA attributes must be provided"
+        },
+        {
+          "id": "aria-roles",
+          "help": "ARIA roles used must conform to valid values"
+        },
+        {
+          "id": "aria-valid-attr-value",
+          "help": "ARIA attributes must conform to valid values"
+        },
+        {
+          "id": "aria-valid-attr",
+          "help": "ARIA attributes must conform to valid names"
+        },
+        {
+          "id": "button-name",
+          "help": "Buttons must have discernible text"
+        },
+        {
+          "id": "bypass",
+          "help": "Page must have means to bypass repeated blocks"
+        },
+        {
+          "id": "color-contrast",
+          "help": "Elements must meet minimum color contrast ratio thresholds"
+        },
+        {
+          "id": "document-title",
+          "help": "Documents must have <title> element to aid in navigation"
+        },
+        {
+          "id": "duplicate-id-aria",
+          "help": "IDs used in ARIA and labels must be unique"
+        },
+        {
+          "id": "empty-heading",
+          "help": "Headings should not be empty"
+        },
+        {
+          "id": "form-field-multiple-labels",
+          "help": "Form field must not have multiple label elements"
+        },
+        {
+          "id": "heading-order",
+          "help": "Heading levels should only increase by one"
+        },
+        {
+          "id": "html-has-lang",
+          "help": "<html> element must have a lang attribute"
+        },
+        {
+          "id": "html-lang-valid",
+          "help": "<html> element must have a valid value for the lang attribute"
+        },
+        {
+          "id": "image-alt",
+          "help": "Images must have alternative text"
+        },
+        {
+          "id": "image-redundant-alt",
+          "help": "Alternative text of images should not be repeated as text"
+        },
+        {
+          "id": "label-content-name-mismatch",
+          "help": "Elements must have their visible text as part of their accessible name"
+        },
+        {
+          "id": "label-title-only",
+          "help": "Form elements should have a visible label"
+        },
+        {
+          "id": "label",
+          "help": "Form elements must have labels"
+        },
+        {
+          "id": "landmark-banner-is-top-level",
+          "help": "Banner landmark should not be contained in another landmark"
+        },
+        {
+          "id": "landmark-main-is-top-level",
+          "help": "Main landmark should not be contained in another landmark"
+        },
+        {
+          "id": "landmark-no-duplicate-banner",
+          "help": "Document should not have more than one banner landmark"
+        },
+        {
+          "id": "landmark-no-duplicate-main",
+          "help": "Document should not have more than one main landmark"
+        },
+        {
+          "id": "landmark-one-main",
+          "help": "Document should have one main landmark"
+        },
+        {
+          "id": "landmark-unique",
+          "help": "Landmarks should have a unique role or role/label/title (i.e. accessible name) combination"
+        },
+        {
+          "id": "meta-viewport-large",
+          "help": "Users should be able to zoom and scale the text up to 500%"
+        },
+        {
+          "id": "meta-viewport",
+          "help": "Zooming and scaling must not be disabled"
+        },
+        {
+          "id": "nested-interactive",
+          "help": "Interactive controls must not be nested"
+        },
+        {
+          "id": "page-has-heading-one",
+          "help": "Page should contain a level-one heading"
+        },
+        {
+          "id": "region",
+          "help": "All page content should be contained by landmarks"
+        },
+        {
+          "id": "tabindex",
+          "help": "Elements should not have tabindex greater than zero"
+        }
+      ],
+      "incompleteCount": 2,
+      "incomplete": [
+        {
+          "id": "aria-prohibited-attr",
+          "help": "Elements must only use permitted ARIA attributes"
+        },
+        {
+          "id": "color-contrast",
+          "help": "Elements must meet minimum color contrast ratio thresholds"
+        }
+      ]
+    }
+  }
+}

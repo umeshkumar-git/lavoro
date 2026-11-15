@@ -244,7 +244,7 @@ export function renderTasksView(callbacks = {}) {
 					"✦ Break down",
 					"AI Action Breakdown",
 					() => callbacks.onAiBreakdown?.(task.title),
-					"AI action breakdown",
+					"✦ Break down with AI",
 				),
 				btn(
 					"task-action-btn",
@@ -257,7 +257,7 @@ export function renderTasksView(callbacks = {}) {
 						renderTasksView(callbacks);
 						callbacks.onDataChanged?.();
 					},
-					"Change task priority",
+					"Priority: change level",
 				),
 				btn(
 					"task-action-btn",
