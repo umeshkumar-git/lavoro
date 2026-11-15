@@ -81,8 +81,10 @@ async function syncCurrentUser() {
 
 export async function login(email, password) {
 	const res = await apiPost("/api/auth/login", { email, password });
-	if (res.success && res.token) {
-		setTokens(res.token, res.refreshToken);
+	const accessToken = res.token || res.tokens?.accessToken;
+	const refreshToken = res.refreshToken || res.tokens?.refreshToken;
+	if (res.success && accessToken) {
+		setTokens(accessToken, refreshToken);
 		currentUser = res.user || { email, role: "user" };
 		updateAuthUI();
 	}

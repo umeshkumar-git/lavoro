@@ -28,6 +28,8 @@ backend/build/
 # Coverage / Test artifacts
 coverage/
 .nyc_output/
+test-results/
+playwright-report/
 
 # Logs & System
 npm-debug.log*

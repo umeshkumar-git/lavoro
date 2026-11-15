@@ -53,4 +53,12 @@ module.exports = [
 			"no-console": "off",
 		},
 	},
+	{
+		files: ["tests/e2e/**/*.js"],
+		languageOptions: {
+			globals: {
+				...globals.browser,
+			},
+		},
+	},
 ];

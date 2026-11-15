@@ -15,7 +15,12 @@ const router = express.Router();
 router.post("/login", authRateLimiter, validateBody(loginSchema), async (req, res) => {
 	try {
 		const payload = await loginUser(req.body);
-		return res.json({ success: true, ...payload });
+		return res.json({
+			success: true,
+			token: payload.tokens?.accessToken,
+			refreshToken: payload.tokens?.refreshToken,
+			...payload,
+		});
 	} catch (error) {
 		return res.status(error.statusCode || 500).json({
 			success: false,
@@ -27,7 +32,12 @@ router.post("/login", authRateLimiter, validateBody(loginSchema), async (req, re
 router.post("/refresh", validateBody(refreshTokenSchema), (req, res) => {
 	try {
 		const tokens = rotateRefreshToken(req.body.refreshToken);
-		return res.json({ success: true, tokens });
+		return res.json({
+			success: true,
+			token: tokens.accessToken,
+			refreshToken: tokens.refreshToken,
+			tokens,
+		});
 	} catch (error) {
 		return res.status(error.statusCode || 500).json({
 			success: false,

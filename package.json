@@ -19,7 +19,9 @@
 		"build": "node --check backend/server.js && node --check frontend/js/api.js && node --check frontend/js/auth.js && node --check frontend/js/chat.js && node --check frontend/js/tasks.js && node --check frontend/js/main.js && node -e \"const fs=require('fs'); ['frontend/index.html','frontend/style.css','frontend/js/main.js','frontend/js/api.js','frontend/js/auth.js','frontend/js/chat.js','frontend/js/tasks.js'].forEach(f => { if (!fs.existsSync(f)) throw new Error('Missing asset: ' + f); }); console.log('Static build assets verified');\""
 	},
 	"devDependencies": {
+		"@axe-core/playwright": "^4.14.0",
 		"@eslint/js": "^10.0.1",
+		"@playwright/test": "^1.65.1",
 		"autocannon": "^8.0.0",
 		"c8": "^12.0.0",
 		"eslint": "^10.15.0",

@@ -96,12 +96,14 @@ export async function refreshAuthToken() {
 			}
 
 			const data = await res.json();
-			if (data?.token) {
-				setTokens(data.token, data.refreshToken);
+			const accessToken = data?.token || data?.tokens?.accessToken;
+			const refreshToken = data?.refreshToken || data?.tokens?.refreshToken;
+			if (accessToken) {
+				setTokens(accessToken, refreshToken);
 				window.dispatchEvent(
-					new CustomEvent("auth:refreshed", { detail: { token: data.token } }),
+					new CustomEvent("auth:refreshed", { detail: { token: accessToken } }),
 				);
-				return data.token;
+				return accessToken;
 			}
 
 			clearTokens();
