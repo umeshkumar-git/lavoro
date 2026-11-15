@@ -30,7 +30,7 @@ flowchart LR
 **Tech stack:** Node.js, Express 5, SQLite, Zod, JWT, Gemini, Docker, GitHub Actions.
 
 [![CI](https://github.com/umeshkumar-git/lavoro/actions/workflows/ci.yml/badge.svg)](https://github.com/umeshkumar-git/lavoro/actions/workflows/ci.yml)
-The automated test suite runs **71 passing in-process tests with 83.8% statement and line coverage** monitored via `c8`.
+The automated test suite runs **109 passing in-process tests plus 6 Playwright browser tests with 84.68% line coverage** monitored via `c8`.
 
 ---
 

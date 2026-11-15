@@ -1,41 +1,70 @@
 name: CI
 
-on:
-    pull_request:
-        branches: ["main", "master", "develop"]
-    push:
-        branches: ["main", "master", "develop"]
+"on":
+  push:
+    branches: ["main", "master", "develop"]
+  pull_request:
+    branches: ["main", "master", "develop"]
 
 jobs:
-    lint-and-test:
-        runs-on: ubuntu-latest
-        steps:
-            - name: Checkout repository
-              uses: actions/checkout@v4
+  lint-and-test:
+    name: Lint, Typecheck, and Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-            - name: Set up Node.js
-              uses: actions/setup-node@v4
-              with:
-                  node-version: 20
-                  cache: npm
-                  cache-dependency-path: |
-                      package-lock.json
-                      backend/package-lock.json
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
 
-            - name: Install root dependencies
-              run: npm ci
+      - name: Install root dependencies
+        run: npm ci
 
-            - name: Install backend dependencies
-              run: npm --prefix backend ci
+      - name: Install backend dependencies
+        run: npm --prefix backend ci
 
-            - name: Run lint and type checks
-              run: |
-                  npm run lint
-                  npm run typecheck
-                  npm run build
+      - name: Run lint and type checks
+        run: |
+          npm run lint
+          npm run typecheck
+          npm run build
 
-            - name: Run test suite with c8 coverage
-              run: npm run test:coverage
-              env:
-                  NODE_ENV: test
-                  JWT_SECRET: ci-test-secret-at-least-32-chars-long
+      - name: Run test suite with c8 coverage
+        run: npm run test:coverage
+        env:
+          NODE_ENV: test
+          JWT_SECRET: ci-test-secret-at-least-32-chars-long
+
+      - name: Install Playwright Browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Run End-to-End Browser Tests
+        run: npx playwright test
+        env:
+          PORT: 10000
+          NODE_ENV: test
+          JWT_SECRET: ci-test-secret-at-least-32-chars-long
+          AUTH_RATE_LIMIT_MAX: 100
+
+  docker-build:
+    name: Docker Container Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: false
+          tags: lavoro-app:ci
