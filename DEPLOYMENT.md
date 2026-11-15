@@ -1,23 +1,42 @@
 # Deployment Guide for Lavoro
 
-This guide details deploying Lavoro to **Google Cloud Run**, **Docker**, and **Vercel**, including configuration for the persistent database layer and live health verification.
+This guide details deploying Lavoro to **Docker**, **Google Cloud Run**, **Render**, **Fly.io**, and **Vercel**, including configuration for the persistent database layer, start commands, environment variables, and live health verification.
 
 ---
 
 ## 1. Prerequisites
 
-- Node.js 20+
-- Google Cloud SDK (`gcloud`) or Docker CLI installed
+- Node.js 22+
+- Docker CLI or Docker Compose installed
 - Google Gemini API key (optional: falls back to deterministic demo responses if unset)
-- JWT Secret (`JWT_SECRET` — minimum 32 characters)
+- JWT Secret (`JWT_SECRET` — minimum 32 characters in production)
+- Start Command: `npm start` (which executes `node backend/server.js`)
 
 ---
 
-## 2. Google Cloud Run Deployment (Recommended)
+## 2. Core Environment Variables
 
-Google Cloud Run executes containerized instances with automatic HTTPS, horizontal scaling, and zero idle cost.
+| Variable | Required? | Default / Example | Purpose |
+| :--- | :--- | :--- | :--- |
+| `PORT` | Optional | `10000` | Port listened to by Node. Bound to `0.0.0.0`. |
+| `NODE_ENV` | **Yes** | `production` | Enables production mode and strict JWT validations. |
+| `DATABASE_URL` | **Yes** | `sqlite:///app/data/lavoro.db` | Absolute URI pointing to the SQLite database on persistent disk. |
+| `JWT_SECRET` | **Yes** | 32+ character random hex string | Secret key for signing and verifying JWTs. |
+| `GEMINI_API_KEY` | Optional* | `AIzaSy...` | Google Gemini API key (demo provider used if omitted). |
+| `AUTH_RATE_LIMIT_MAX` | Optional | `5` (or `100` for test) | Maximum auth requests per IP per minute. |
+| `AI_RATE_LIMIT_PER_MIN` | Optional | `20` | Maximum AI requests per minute per user/IP. |
+| `ENABLE_PROJECT_TOOLS` | Optional | `false` | Code tool access (strictly disabled in production). |
 
-### Automated Script Deployment
+> [!NOTE]
+> **Data Privacy & Structured Logging**: Structured logging (`pino-http`) redacts Authorization headers, cookies, and request bodies, which reduces the risk of logging sensitive data (see tests/unit/logging.test.js).
+
+---
+
+## 3. Google Cloud Run Deployment *(To confirm before deploying)*
+
+Google Cloud Run executes containerized instances with automatic HTTPS, horizontal scaling, and zero idle cost. *(To confirm before deploying)*
+
+### Automated Script Deployment *(To confirm before deploying)*
 
 Run the automated helper script from the repository root:
 
@@ -27,7 +46,7 @@ export JWT_SECRET="your-secure-32-char-random-jwt-secret"
 ./deploy.sh
 ```
 
-### Manual Cloud Run Step-by-Step
+### Manual Cloud Run Step-by-Step *(To confirm before deploying)*
 
 1. **Configure GCP Project**:
 
@@ -61,6 +80,9 @@ export JWT_SECRET="your-secure-32-char-random-jwt-secret"
       --set-env-vars GEMINI_API_KEY="your-gemini-api-key" \
       --set-env-vars GEMINI_MODEL="gemini-3-flash-preview" \
       --set-env-vars JWT_SECRET="your-secure-32-char-random-jwt-secret" \
+      --set-env-vars AUTH_RATE_LIMIT_MAX="5" \
+      --set-env-vars AI_RATE_LIMIT_PER_MIN="20" \
+      --set-env-vars ENABLE_PROJECT_TOOLS="false" \
       --memory 512Mi \
       --cpu 2 \
       --timeout 3600
@@ -68,7 +90,7 @@ export JWT_SECRET="your-secure-32-char-random-jwt-secret"
 
 > [!TIP]
 > **Persistent Volume Mounting on Cloud Run**:
-> To persist SQLite across multi-instance cold starts, mount a Cloud Storage bucket as a volume using Cloud Run volume mounts:
+> To persist SQLite across multi-instance cold starts, mount a Cloud Storage bucket as a volume using Cloud Run volume mounts: *(To confirm before deploying)*
 >
 > ```bash
 > gcloud run services update lavoro \
@@ -80,59 +102,63 @@ export JWT_SECRET="your-secure-32-char-random-jwt-secret"
 
 ---
 
-## 3. Persistent Container Hosting (Recommended for Resume Live Demo)
+## 4. Persistent Container Hosting (Render & Fly.io) *(To confirm before deploying)*
 
-Because Lavoro's embedded database uses SQLite in WAL mode, hosting on a container platform with a **persistent disk volume** ensures that user accounts, tasks, RAG embeddings, and background jobs genuinely survive server restarts and redeployments.
+Because Lavoro's embedded database uses SQLite in WAL mode, hosting on a container platform with a **persistent disk volume** ensures that user accounts, tasks, and refresh tokens survive server restarts and redeployments.
 
-### Option A: Render (Docker with Persistent Disk)
+### Option A: Render (Docker with Persistent Disk) *(To confirm before deploying)*
 
 A preconfigured [`render.yaml`](render.yaml) blueprint is included in the repository.
 
-1. Connect your repository in the [Render Dashboard](https://dashboard.render.com).
-2. Create a new **Blueprint** or **Web Service (Docker)**.
-3. Attach a persistent disk:
+1. Connect your repository in the [Render Dashboard](https://dashboard.render.com). *(To confirm before deploying)*
+2. Create a new **Blueprint** or **Web Service (Docker)**. *(To confirm before deploying)*
+3. Set Start Command: `npm start` (or `node backend/server.js`).
+4. Attach a persistent disk: *(To confirm before deploying)*
     - **Mount Path**: `/app/data`
     - **Size**: 1 GB
-4. Set Environment Variables:
+5. Set Environment Variables:
     - `DATABASE_URL`: `sqlite:///app/data/lavoro.db`
     - `GEMINI_API_KEY`: your Google Gemini API key
     - `JWT_SECRET`: 32+ character random string (or let Render generate one)
     - `NODE_ENV`: `production`
+    - `AUTH_RATE_LIMIT_MAX`: `5`
+    - `AI_RATE_LIMIT_PER_MIN`: `20`
+    - `ENABLE_PROJECT_TOOLS`: `false`
 
-### Option B: Fly.io (Docker with Volume)
+### Option B: Fly.io (Docker with Volume) *(To confirm before deploying)*
 
 A preconfigured [`fly.toml`](fly.toml) is included in the repository.
 
-1. **Launch App**:
+1. **Launch App**: *(To confirm before deploying)*
     ```bash
     fly launch --no-deploy
     ```
-2. **Create Persistent Volume**:
+2. **Create Persistent Volume**: *(To confirm before deploying)*
     ```bash
     fly volumes create lavoro_data --size 1 --region iad
     ```
-3. **Set Secrets and Deploy**:
+3. **Set Secrets and Deploy**: *(To confirm before deploying)*
     ```bash
-    fly secrets set GEMINI_API_KEY="your-gemini-api-key" JWT_SECRET="$(openssl rand -hex 32)"
+    fly secrets set GEMINI_API_KEY="your-gemini-api-key" JWT_SECRET="$(openssl rand -hex 32)" NODE_ENV="production"
     fly deploy
     ```
 
 ---
 
-## 4. Vercel Serverless Deployment (Ephemeral / Testing Only)
+## 5. Vercel Serverless Deployment (Ephemeral / Testing Only) *(To confirm before deploying)*
 
 Lavoro includes a root [`vercel.json`](vercel.json) configuration mapping all routes to `backend/server.js`.
 
 > [!WARNING]
-> **Ephemeral Storage Limitation**: Vercel executes serverless functions in isolated, stateless microVMs. Writing to `/tmp/lavoro.db` is ephemeral and not shared across lambda instances. Data will vanish when instances scale to zero or route to parallel lambdas. Use Render, Fly.io, or Cloud Run with persistent volumes for a live portfolio demo where you demonstrate restart-surviving persistence.
+> **Ephemeral Storage Limitation**: Vercel executes serverless functions in isolated, stateless microVMs. Writing to `/tmp/lavoro.db` is ephemeral and not shared across lambda instances. Data will vanish when instances scale to zero or route to parallel lambdas. Use Render, Fly.io, or Cloud Run with persistent volumes for a live portfolio demo where you demonstrate restart-surviving persistence. *(To confirm before deploying)*
 
-1. **Install Vercel CLI**:
+1. **Install Vercel CLI**: *(To confirm before deploying)*
 
     ```bash
     npm i -g vercel
     ```
 
-2. **Deploy**:
+2. **Deploy**: *(To confirm before deploying)*
 
     ```bash
     vercel --prod
@@ -143,10 +169,13 @@ Lavoro includes a root [`vercel.json`](vercel.json) configuration mapping all ro
     - `GEMINI_API_KEY`: your Google Gemini API key
     - `JWT_SECRET`: your 32-character random secret
     - `DATABASE_URL`: `sqlite:///tmp/lavoro.db` (ephemeral serverless storage)
+    - `AUTH_RATE_LIMIT_MAX`: `5`
+    - `AI_RATE_LIMIT_PER_MIN`: `20`
+    - `ENABLE_PROJECT_TOOLS`: `false`
 
 ---
 
-## 5. Docker & Docker Compose Deployment
+## 6. Docker & Docker Compose Deployment
 
 ### Docker Compose (Persistent Named Volume)
 

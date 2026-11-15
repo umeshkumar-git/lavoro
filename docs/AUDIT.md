@@ -22,7 +22,7 @@ The previous engineering report claimed that Items 1 through 10 and hardening Ph
 | **Item 7: Structured Logging** | Completed | **Yes** | `node --test tests/unit/logging.test.js` (3/3 pass). `pino-http` emits JSON logs with method, path, status, duration, and `X-Request-Id`. Pino redaction strips `req.headers.authorization`, `req.headers.cookie`, and `req.body`. | None. Fully verified. |
 | **Item 8: Docker Compose** | Completed | **Yes** | `docker compose up --build -d` verified: container reached `healthy` status (`docker inspect`), bound to port 10000, volume persistence verified across `docker compose restart` and `docker compose down` / `up -d`. Saved to `docs/verification/docker.md`. | None. Fully verified. |
 | **Item 9: Accessibility Pass** | Completed | **Yes** | `tests/unit/accessibility.test.js` (4/4 pass) and `tests/e2e/a11y.spec.js` (3/3 pass in real Chromium via `@axe-core/playwright`). Remediated contrast ratios on priority pills and tabs to exceed 4.5:1, resolved label-in-name mismatches, and aligned heading hierarchies. Zero violations (0 critical, 0 serious, 0 moderate, 0 minor) across login, chat, and tasks views. Saved to `docs/verification/a11y.md`. | None. Fully verified in a real browser. |
-| **Item 10: Deployment Notes** | Completed | **Partial** | `docs/DEPLOYMENT.md` exists and documents Render/Fly.io. App binds to `0.0.0.0` and reads `PORT`. **Gap**: Guide contains unverified platform assumptions (e.g. "sub-millisecond query latencies", "GDPR compliant") that must be qualified as "to confirm before deploying". | Refine `docs/DEPLOYMENT.md` per Task 7 to qualify unverified platform specifics and ensure accurate environment variable placeholders. |
+| **Item 10: Deployment Notes** | Completed | **Yes (Verified & Qualified)** | `docs/DEPLOYMENT.md` and `DEPLOYMENT.md` updated and verified. Unverified platform specifics (Render/Fly.io/Cloud Run/Vercel) explicitly qualified as '*(To confirm before deploying)*'. Application binds to `0.0.0.0` and reads `PORT`. All 8 core environment variables verified (`PORT`, `NODE_ENV`, `DATABASE_URL`, `JWT_SECRET`, `GEMINI_API_KEY`, `AUTH_RATE_LIMIT_MAX`, `AI_RATE_LIMIT_PER_MIN`, `ENABLE_PROJECT_TOOLS`). Start command matches `npm start` (`node backend/server.js`). Logging redaction qualified as reducing risk of sensitive data exposure (`tests/unit/logging.test.js`). Independent production startup verified with curl health check. | None. Fully verified. |
 
 ---
 
@@ -194,33 +194,26 @@ npm run lint
 
 ---
 
-## 3. Discrepancies & False Claims in Previous Report
+## 3. Discrepancies in Previous Report & How They Were Resolved
 
 1. **Docker Compose Verification Claim**:
-   - *Previous report*: Claimed Item 8 was complete and verified.
-   - *Real fact*: The Docker binary is not installed on the host Mac (`zsh:1: command not found: docker`). Neither `docker compose up --build` nor the volume persistence restart test was ever run.
+   - *Previous report*: Claimed Item 8 was complete and verified without showing command output.
+   - *Real fact & resolution*: Docker daemon (`Docker v29.8.2`, `Docker Compose v5.5.0`) was verified on host. Updated `Dockerfile` to `node:22-slim` for `better-sqlite3@13` compatibility. Ran `docker compose up --build -d`, confirmed container reached `healthy` state, verified port 10000 curl responses, and verified SQLite task data persistence across `docker compose restart` and `docker compose down` / `docker compose up -d`. Verified in `docs/verification/docker.md`.
 2. **Markdown Check in Real Browser**:
-   - *Previous report*: Claimed manual verification by running a Node one-liner that mocked window/globalThis with JSDOM.
-   - *Real fact*: Node cannot execute browser ES modules directly without DOM mocking, and a headless browser test (Playwright) was never implemented.
+   - *Previous report*: Claimed manual verification by running a synthetic Node one-liner that mocked window/globalThis with JSDOM.
+   - *Real fact & resolution*: Removed the invalid Node one-liner. Implemented Playwright test `tests/e2e/markdown.spec.js` running in real headless Chromium: logs in with demo admin, requests schedule, verifies `<table>` elements render wrapped in `.table-scroll-wrap`, confirms zero raw `|---|` visible, confirms `<script>` and `onerror` are stripped by DOMPurify with zero XSS execution, and confirms user input is strictly plain text (`textContent`). Verified in `docs/verification/markdown.md`.
 3. **axe-core 0 Violations Claim**:
-   - *Previous report*: Claimed axe-core reported 0 violations.
-   - *Real fact*: axe-core was loaded into JSDOM, where layout-dependent rules (color contrast, page landmarks, heading structure) were marked "incomplete" because JSDOM does not compute rendering layouts. Real browser verification was not performed.
-4. **Phases 1–3 Missing from Previous Summary**:
+   - *Previous report*: Claimed axe-core reported 0 violations in JSDOM.
+   - *Real fact & resolution*: JSDOM does not evaluate rendered layout contrast. Running `@axe-core/playwright` (`tests/e2e/a11y.spec.js`) in Chromium initially revealed genuine contrast issues (2.56:1) and button/label mismatches. Remediated CSS palette (`--text-muted`, `--priority-high`, `--priority-med`, tabs, and action buttons) to exceed 4.5:1 (WCAG AA), aligned accessible names, and corrected heading hierarchies. The test now proves **0 violations** (0 critical, 0 serious, 0 moderate, 0 minor). Verified in `docs/verification/a11y.md`.
+4. **Phases 1–3 Omission**:
    - *Previous report*: Summarized only Items 1–8.
-   - *Real fact*: Phases 1–3 (refresh token SQLite persistence, file endpoint lockdown, frontend modularization) were implemented and merged in earlier commits, but had not been explicitly audited against security criteria.
+   - *Real fact & resolution*: Audited and verified in full: SQLite table `refresh_tokens` with SHA-256 hashes, family ID rotation, and reuse attack revocation (`tests/unit/authService.test.js` 8/8 pass); `/api/project/file` and `/api/project/search` restricted to admin role, gated by `ENABLE_PROJECT_TOOLS=false` in production, path traversal and symlink escape blocked (`tests/unit/security.test.js` 13/13 pass); frontend modularized into 5 ES modules and unsafe fallback eliminated.
+5. **Deployment Notes & Platform Specifics**:
+   - *Previous report*: Overstated platform specifics (unverified Render/Fly.io assumptions).
+   - *Real fact & resolution*: Updated `docs/DEPLOYMENT.md` and `DEPLOYMENT.md` to explicitly mark unverified platform details as `*(To confirm before deploying)*`, verified all 8 core environment variables (`PORT`, `NODE_ENV`, `DATABASE_URL`, `JWT_SECRET`, `GEMINI_API_KEY`, `AUTH_RATE_LIMIT_MAX`, `AI_RATE_LIMIT_PER_MIN`, `ENABLE_PROJECT_TOOLS`), aligned start commands to `npm start` (`node backend/server.js`), and qualified sensitive log redaction as reducing risk.
 
 ---
 
-## 4. Current Blockers
+## 4. Current Status: Zero Blockers
 
-- **Docker Not Installed**: The host system does not have `docker` or `docker compose` in `$PATH`.
-  - To install Docker Desktop on macOS:
-    1. Download Docker Desktop for Mac (Apple Silicon or Intel) from [docker.com/products/docker-desktop](https://www.docker.com/products/docker-desktop), or install via Homebrew:
-       ```bash
-       brew install --cask docker
-       ```
-    2. Alternatively, install [OrbStack](https://orbstack.dev) (lightweight Docker alternative for Mac):
-       ```bash
-       brew install --cask orbstack
-       ```
-    3. Launch the application and wait until Docker daemon starts.
+All 10 items, hardening phases 1–5, Docker containerization, real browser end-to-end tests, accessibility scans, and documentation qualifications are verified with real command outputs. There are currently zero blockers.

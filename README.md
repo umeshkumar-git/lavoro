@@ -98,11 +98,14 @@ Visit `http://localhost:10000` in your browser.
 Lavoro uses Node.js's native test runner (`node --test`) and `c8` for code coverage:
 
 ```bash
-# Run unit and integration test suite (71 tests)
+# Run unit and integration test suite (109 in-process tests)
 npm test
 
-# Run test suite with full coverage report
+# Run test suite with full coverage report (84.68% lines)
 npm run test:coverage
+
+# Run real browser end-to-end and accessibility tests (6 Playwright tests)
+npx playwright test
 
 # Run ESLint (flat config) and static asset verification
 npm run lint
@@ -133,7 +136,8 @@ Benchmarks were recorded using `autocannon` targeting an in-process Node.js inst
 1. **Refresh Token Rotation**: Refresh tokens are stored strictly as SHA-256 hashes with an assigned `family_id`. Token reuse triggers automatic revocation of every active token in that family.
 2. **File System Sandboxing**: File read endpoints reject path traversals (`../`, `%2e%2e%2f`), null bytes, symlinks pointing outside the project root, files $>200$ KB, and sensitive credential files (`.env*`, `.pem`, `.key`).
 3. **Production Validation**: The application refuses to start in `NODE_ENV=production` if `JWT_SECRET` is shorter than 32 characters, disables the development session reset endpoint, and enforces rate limits (5 attempts/min on auth, 60 requests/min general API).
-4. **XSS Defense**: User and AI text is rendered exclusively through DOM text nodes and element properties (`textContent`, `replaceChildren`) without `innerHTML` interpolation of unsanitized input.
+4. **XSS Defense & Markdown Sanitization**: Assistant replies are parsed with `marked` (GFM tables enabled) and sanitized with `DOMPurify` before insertion; user messages are rendered exclusively through `textContent` without markdown parsing.
+5. **Sensitive Log Redaction**: Pino structured logging automatically redacts Authorization headers, cookies, and request bodies, which reduces the risk of logging sensitive data (see tests/unit/logging.test.js).
 
 ---
 
@@ -149,7 +153,7 @@ Benchmarks were recorded using `autocannon` targeting an in-process Node.js inst
 
 - [ ] Add PostgreSQL adapter for horizontal container scaling.
 - [ ] Implement OAuth 2.0 connectors for Google Calendar and Gmail sync.
-- [ ] Add end-to-end integration tests using Playwright.
+- [x] Add end-to-end integration tests using Playwright (verified markdown rendering, XSS sanitization, and axe-core accessibility).
 - [ ] Implement multi-agent consensus verification for daily planning.
 
 ---
