@@ -147,10 +147,15 @@ function el(tag, cls, text, children) {
 	return n;
 }
 
-function btn(cls, text, title, onclick) {
+function btn(cls, text, title, onclick, ariaLabel) {
 	const b = el("button", cls, text);
 	b.type = "button";
 	if (title) b.title = title;
+	const label =
+		ariaLabel ||
+		title ||
+		(typeof text === "string" && text !== "✕" ? text : null);
+	if (label) b.setAttribute("aria-label", label);
 	if (onclick) b.onclick = onclick;
 	return b;
 }
@@ -214,9 +219,10 @@ export function renderTasksView(callbacks = {}) {
 					renderTasksView(callbacks);
 					callbacks.onDataChanged?.();
 				},
+				isDone ? "Mark task as active" : "Mark task as complete",
 			);
 			checkBtn.innerHTML =
-				'<svg class="task-checkbox-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+				'<svg class="task-checkbox-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
 
 			const meta = [
 				el("span", `priority-pill priority-${priority}`, priority),
@@ -238,20 +244,33 @@ export function renderTasksView(callbacks = {}) {
 					"✦ Break down",
 					"AI Action Breakdown",
 					() => callbacks.onAiBreakdown?.(task.title),
+					"AI action breakdown",
 				),
-				btn("task-action-btn", "Priority", null, () => {
-					const cycle = { high: "medium", medium: "low", low: "high" };
-					task.priority = cycle[priority];
-					callbacks.showToast?.(`Priority changed to ${task.priority}.`);
-					renderTasksView(callbacks);
-					callbacks.onDataChanged?.();
-				}),
-				btn("task-action-btn", "✕", "Delete", () => {
-					plannerData.tasks = plannerData.tasks.filter((t) => t.id !== task.id);
-					callbacks.showToast?.("Task removed.");
-					renderTasksView(callbacks);
-					callbacks.onDataChanged?.();
-				}),
+				btn(
+					"task-action-btn",
+					"Priority",
+					"Change task priority",
+					() => {
+						const cycle = { high: "medium", medium: "low", low: "high" };
+						task.priority = cycle[priority];
+						callbacks.showToast?.(`Priority changed to ${task.priority}.`);
+						renderTasksView(callbacks);
+						callbacks.onDataChanged?.();
+					},
+					"Change task priority",
+				),
+				btn(
+					"task-action-btn",
+					"✕",
+					"Delete",
+					() => {
+						plannerData.tasks = plannerData.tasks.filter((t) => t.id !== task.id);
+						callbacks.showToast?.("Task removed.");
+						renderTasksView(callbacks);
+						callbacks.onDataChanged?.();
+					},
+					"Delete task",
+				),
 			]);
 			return el(`div`, `task-item-card${isDone ? " completed" : ""}`, null, [
 				left,
@@ -335,19 +354,31 @@ export function renderRemindersView(callbacks = {}) {
 			left.style.cssText = "display: flex; align-items: center; gap: 12px;";
 
 			const right = el("div", null, null, [
-				btn("task-action-btn", isDone ? "Undone" : "Done", null, () => {
-					rem.done = !rem.done;
-					renderRemindersView(callbacks);
-					callbacks.onDataChanged?.();
-				}),
-				btn("task-action-btn", "✕", "Delete", () => {
-					plannerData.reminders = plannerData.reminders.filter(
-						(r) => r.id !== rem.id,
-					);
-					renderRemindersView(callbacks);
-					callbacks.onDataChanged?.();
-					callbacks.showToast?.("Reminder deleted.");
-				}),
+				btn(
+					"task-action-btn",
+					isDone ? "Undone" : "Done",
+					isDone ? "Mark reminder active" : "Mark reminder done",
+					() => {
+						rem.done = !rem.done;
+						renderRemindersView(callbacks);
+						callbacks.onDataChanged?.();
+					},
+					isDone ? "Mark reminder active" : "Mark reminder done",
+				),
+				btn(
+					"task-action-btn",
+					"✕",
+					"Delete",
+					() => {
+						plannerData.reminders = plannerData.reminders.filter(
+							(r) => r.id !== rem.id,
+						);
+						renderRemindersView(callbacks);
+						callbacks.onDataChanged?.();
+						callbacks.showToast?.("Reminder deleted.");
+					},
+					"Delete reminder",
+				),
 			]);
 			return el("div", `reminder-item-card${isDone ? " completed" : ""}`, null, [
 				left,

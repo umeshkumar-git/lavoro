@@ -580,6 +580,7 @@
 											class="composer-tool-btn"
 											for="fileInput"
 											title="Attach documents or context"
+											aria-label="Attach documents or context"
 											tabindex="0"
 										>
 											<svg
@@ -589,6 +590,7 @@
 												stroke-width="2"
 												stroke-linecap="round"
 												stroke-linejoin="round"
+												aria-hidden="true"
 											>
 												<path
 													d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"
@@ -601,6 +603,7 @@
 											type="file"
 											multiple
 											hidden
+											aria-label="Upload files"
 										/>
 
 										<!-- QUICK CHIPS -->
@@ -631,7 +634,11 @@
 											class="composer-checkbox-pill"
 											title="Include workspace source code context"
 										>
-											<input id="includeProject" type="checkbox" />
+											<input
+												id="includeProject"
+												type="checkbox"
+												aria-label="Include workspace source code context"
+											/>
 											<span>Codebase</span>
 										</label>
 									</div>
@@ -668,6 +675,7 @@
 											type="button"
 											id="stopBtn"
 											title="Stop generation"
+											aria-label="Stop generating response"
 											hidden
 										>
 											<span class="stop-square"></span>
@@ -702,6 +710,7 @@
 							<div
 								class="quick-actions-bar"
 								id="quickActionsBar"
+								role="region"
 								aria-label="Suggested Actions"
 							>
 								<button
@@ -773,12 +782,14 @@
 										class="btn-primary"
 										type="button"
 										id="quickAddTaskBtn"
+										aria-label="Create new task"
 									>
 										<svg
 											viewBox="0 0 24 24"
 											fill="none"
 											stroke="currentColor"
 											stroke-width="2"
+											aria-hidden="true"
 										>
 											<line x1="12" y1="5" x2="12" y2="19" />
 											<line x1="5" y1="12" x2="19" y2="12" />
