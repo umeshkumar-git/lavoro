@@ -1,24 +1,35 @@
-version: "3.9"
+version: "3.8"
 
 services:
-    app:
-        build:
-            context: .
-            dockerfile: Dockerfile
-        container_name: lavoro-app
-        ports:
-            - "10000:10000"
-        environment:
-            NODE_ENV: production
-            PORT: 10000
-            DATABASE_URL: sqlite:///app/data/lavoro.db
-            JWT_SECRET: ${JWT_SECRET:-change-me-in-production-min-32-chars}
-            GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-            SENTRY_DSN: ${SENTRY_DSN:-}
-            OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-        volumes:
-            - lavoro_data:/app/data
-        restart: unless-stopped
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lavoro-app
+    restart: unless-stopped
+    ports:
+      - "10000:10000"
+    env_file:
+      - .env
+    environment:
+      - PORT=10000
+      - NODE_ENV=production
+      - DATABASE_URL=sqlite:///app/data/lavoro.db
+    volumes:
+      - lavoro_data:/app/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:' + (process.env.PORT || 10000) + '/api/health').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
 
 volumes:
-    lavoro_data:
+  lavoro_data:
+    name: lavoro_sqlite_data
