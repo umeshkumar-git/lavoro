@@ -267,7 +267,16 @@ export async function handleCreateTask(e, callbacks = {}) {
 	const title = titleInput?.value?.trim();
 	if (!title) return;
 	const priority = document.getElementById("taskPriorityInput")?.value || "medium";
-	const due = document.getElementById("taskDueInput")?.value?.trim() || "Today";
+	const dueInput = document.getElementById("taskDueInput")?.value?.trim();
+	let due;
+	if (!dueInput || dueInput.toLowerCase() === "today") {
+		due = new Date().toISOString();
+	} else if (/^\d{4}-\d{2}-\d{2}$/.test(dueInput)) {
+		due = dueInput;
+	} else {
+		const parsed = new Date(dueInput);
+		due = !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : new Date().toISOString();
+	}
 
 	try {
 		const res = await apiPost("/api/tasks", {

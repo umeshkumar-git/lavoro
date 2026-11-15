@@ -1,5 +1,28 @@
 const { z } = require("zod");
 
+function isValidISODate(val) {
+	if (typeof val !== "string") return false;
+	const isoRegex =
+		/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+	const match = val.match(isoRegex);
+	if (!match) return false;
+	const year = Number(match[1]);
+	const month = Number(match[2]);
+	const day = Number(match[3]);
+	if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+	const d = new Date(val);
+	if (Number.isNaN(d.getTime())) return false;
+	if (
+		!match[4] &&
+		(d.getUTCFullYear() !== year ||
+			d.getUTCMonth() + 1 !== month ||
+			d.getUTCDate() !== day)
+	) {
+		return false;
+	}
+	return true;
+}
+
 const loginSchema = z.object({
 	email: z.string().trim().email("A valid email is required."),
 	password: z.string().min(8, "Password must be at least 8 characters long."),
@@ -53,7 +76,13 @@ const taskCreateSchema = z.object({
 		.min(1, "Task title is required.")
 		.max(200, "Task title must be under 200 characters."),
 	priority: z.enum(["high", "medium", "low"]).default("medium"),
-	due: z.string().trim().max(100).default("today"),
+	due: z
+		.string()
+		.trim()
+		.refine((val) => isValidISODate(val), {
+			message: "Due date must be a valid ISO date (e.g. YYYY-MM-DD or YYYY-MM-DDTHH:mm:ssZ).",
+		})
+		.optional(),
 	category: z.string().trim().max(100).optional(),
 	status: z.enum(["todo", "in-progress", "done"]).default("todo"),
 });
@@ -82,10 +111,13 @@ const planCreateSchema = z.object({
 
 const chatMessageSchema = z.object({
 	message: z
-		.string()
+		.string({
+			required_error: "Message cannot be empty.",
+			invalid_type_error: "Message must be a string.",
+		})
 		.trim()
 		.min(1, "Message cannot be empty.")
-		.max(4000, "Message must be under 4000 characters."),
+		.max(2000, "Message must be under 2000 characters."),
 	mode: z
 		.enum(["assistant", "briefing", "planner", "tasks", "email", "summary"])
 		.optional(),
@@ -99,6 +131,7 @@ const dailySummarySchema = z.object({
 });
 
 module.exports = {
+	isValidISODate,
 	loginSchema,
 	refreshTokenSchema,
 	jobSchema,
