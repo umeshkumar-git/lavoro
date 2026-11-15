@@ -61,10 +61,15 @@ function el(tag, cls, text, children) {
 	return node;
 }
 
-function btn(cls, text, title, onclick) {
+function btn(cls, text, title, onclick, ariaLabel) {
 	const b = el("button", cls, text);
 	b.type = "button";
 	if (title) b.title = title;
+	const label =
+		ariaLabel ||
+		title ||
+		(typeof text === "string" && text !== "✕" ? text : null);
+	if (label) b.setAttribute("aria-label", label);
 	if (onclick) b.onclick = onclick;
 	return b;
 }

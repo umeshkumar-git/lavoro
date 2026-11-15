@@ -524,6 +524,13 @@ function bindGlobalEvents() {
 	});
 
 	document.getElementById("fileInput")?.addEventListener("change", handleFileUpload);
+	const attachLabel = document.querySelector('label[for="fileInput"]');
+	attachLabel?.addEventListener("keydown", (e) => {
+		if (e.key === "Enter" || e.key === " ") {
+			e.preventDefault();
+			document.getElementById("fileInput")?.click();
+		}
+	});
 	document.querySelectorAll(".action-pill").forEach((pill) =>
 		pill.addEventListener("click", () => {
 			dispatchChatPrompt(pill.dataset.prompt);
@@ -539,7 +546,11 @@ function bindGlobalEvents() {
 			setTaskFilter(tab.dataset.taskFilter);
 			document
 				.querySelectorAll("[data-task-filter]")
-				.forEach((t) => t.classList.toggle("active", t === tab));
+				.forEach((t) => {
+					const isActive = t === tab;
+					t.classList.toggle("active", isActive);
+					t.setAttribute("aria-selected", isActive ? "true" : "false");
+				});
 			renderTasksView({ showToast, onDataChanged: loadDashboardMetrics });
 		}),
 	);
