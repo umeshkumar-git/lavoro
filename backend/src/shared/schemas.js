@@ -122,6 +122,16 @@ const chatMessageSchema = z.object({
 		.enum(["assistant", "briefing", "planner", "tasks", "email", "summary"])
 		.optional(),
 	sessionId: z.string().trim().max(100).optional(),
+	conversationId: z.string().trim().max(100).optional(),
+});
+
+const conversationCreateSchema = z.object({
+	title: z.string().trim().max(200, "Title must be under 200 characters.").optional(),
+});
+
+const conversationUpdateSchema = z.object({
+	title: z.string().trim().min(1, "Title cannot be empty.").max(200, "Title must be under 200 characters.").optional(),
+	isPinned: z.boolean().optional(),
 });
 
 const dailySummarySchema = z.object({
@@ -140,5 +150,7 @@ module.exports = {
 	reminderCreateSchema,
 	planCreateSchema,
 	chatMessageSchema,
+	conversationCreateSchema,
+	conversationUpdateSchema,
 	dailySummarySchema,
 };

@@ -9,6 +9,7 @@ const { GoogleGenerativeAI } = require("@google/generative-ai");
 const config = require("./config");
 const logger = require("./config/logger");
 const telemetry = require("./config/telemetry");
+const conversationService = require("./services/conversationService");
 const { AIOrchestrator } = require("../src/ai/orchestrator");
 const { DemoProvider, GeminiProvider } = require("../src/ai/providers");
 const { AI_MODES } = require("../src/ai/modes");
@@ -16,7 +17,6 @@ const {
 	addReminder,
 	addTask,
 	createDailyPlan,
-	getConversation,
 	getPlans,
 	getProfile,
 	getReminders,
@@ -213,9 +213,6 @@ app.post("/api/profile", validateBody(profileSchema), (req, res) => {
 	}
 });
 
-app.get("/api/conversations", (req, res) => {
-	res.json({ success: true, messages: getConversation(getSessionId(req)) });
-});
 
 app.get("/api/tasks", (req, res) => {
 	res.json({ success: true, tasks: getTasks(getSessionId(req)) });
@@ -259,21 +256,40 @@ app.post("/api/plans", aiRateLimiter, validateBody(planCreateSchema), (req, res)
 async function handleChatRequest(req, res) {
 	const startedAt = Date.now();
 	try {
+		const sessionId = getSessionId(req);
+		const userId = req.user?.id || null;
+		let conversationId = req.body?.conversationId;
+
+		if (!conversationId) {
+			const activeConv = await conversationService.getOrCreateActiveConversation({
+				sessionId,
+				userId,
+			});
+			conversationId = activeConv.id;
+		}
+
 		const result = await ai.generate({
 			...req.body,
-			sessionId: getSessionId(req),
+			sessionId,
+			conversationId,
 		});
+
+		await conversationService.autoTitleConversation(conversationId, req.body.message);
 
 		if (!process.env.BENCHMARK_MODE) {
 			console.log("ai.chat", {
 				mode: result.mode,
 				model: result.model,
+				conversationId,
 				latencyMs: result.latencyMs,
 				requestLatencyMs: Date.now() - startedAt,
 			});
 		}
 
-		res.json(result);
+		res.json({
+			...result,
+			conversationId,
+		});
 	} catch (error) {
 		sendError(res, error);
 	}
@@ -285,6 +301,16 @@ app.post("/api/chat", aiRateLimiter, validateBody(chatMessageSchema), handleChat
 async function handleChatStream(req, res) {
 	const startedAt = Date.now();
 	const sessionId = getSessionId(req);
+	const userId = req.user?.id || null;
+	let conversationId = req.body?.conversationId;
+
+	if (!conversationId) {
+		const activeConv = await conversationService.getOrCreateActiveConversation({
+			sessionId,
+			userId,
+		});
+		conversationId = activeConv.id;
+	}
 
 	res.writeHead(200, {
 		"Content-Type": "text/event-stream; charset=utf-8",
@@ -295,6 +321,8 @@ async function handleChatStream(req, res) {
 		res.flushHeaders();
 	}
 
+	res.write(`event: conversation\ndata: ${JSON.stringify({ conversationId })}\n\n`);
+
 	const abortController = new AbortController();
 	const onDisconnect = () => {
 		if (!res.writableEnded) {
@@ -304,10 +332,13 @@ async function handleChatStream(req, res) {
 	req.on("close", onDisconnect);
 	res.on("close", onDisconnect);
 
+	let fullResponseText = "";
+
 	try {
 		for await (const event of ai.stream({
 			...req.body,
 			sessionId,
+			conversationId,
 			signal: abortController.signal,
 		})) {
 			if (abortController.signal.aborted || res.writableEnded) {
@@ -315,22 +346,28 @@ async function handleChatStream(req, res) {
 			}
 
 			if (event.type === "chunk" || event.type === "token") {
+				fullResponseText += event.text || "";
 				res.write(
-					`event: token\ndata: ${JSON.stringify({ text: event.text, type: "token" })}\n\n`,
+					`event: token\ndata: ${JSON.stringify({ text: event.text, type: "token", conversationId })}\n\n`,
 				);
 			} else if (event.type === "tool") {
-				res.write(`event: tool\ndata: ${JSON.stringify(event)}\n\n`);
+				res.write(`event: tool\ndata: ${JSON.stringify({ ...event, conversationId })}\n\n`);
 			} else if (event.type === "done") {
 				if (!process.env.BENCHMARK_MODE) {
 					console.log("chat.stream done", {
 						mode: event.mode,
 						model: event.model,
+						conversationId,
 						latencyMs: event.latencyMs,
 						requestLatencyMs: Date.now() - startedAt,
 					});
 				}
-				res.write(`event: done\ndata: ${JSON.stringify(event)}\n\n`);
+				res.write(`event: done\ndata: ${JSON.stringify({ ...event, conversationId })}\n\n`);
 			}
+		}
+
+		if (fullResponseText) {
+			await conversationService.autoTitleConversation(conversationId, req.body.message);
 		}
 	} catch (error) {
 		if (!abortController.signal.aborted && !res.writableEnded) {
@@ -339,6 +376,7 @@ async function handleChatStream(req, res) {
 					type: "error",
 					error: publicErrorMessage(error),
 					message: publicErrorMessage(error),
+					conversationId,
 				})}\n\n`,
 			);
 		}

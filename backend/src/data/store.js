@@ -245,30 +245,45 @@ function getConversation(sessionId) {
 
 function appendMessage(sessionId, message) {
 	const db = getDb();
+	const role = message.role || "user";
+	const content = message.content || "";
+	const conversationId = message.conversationId || null;
+	const metadata = { ...message };
+	delete metadata.role;
+	delete metadata.content;
+	delete metadata.id;
+	delete metadata.createdAt;
+	delete metadata.conversationId;
+
 	if (db) {
 		ensureDbSession(db, sessionId);
 		const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 		const createdAt = new Date().toISOString();
-		const role = message.role || "user";
-		const content = message.content || "";
-		const metadata = { ...message };
-		delete metadata.role;
-		delete metadata.content;
-		delete metadata.id;
-		delete metadata.createdAt;
 
 		const tx = db.transaction(() => {
 			db.prepare(`
-				INSERT INTO messages (id, session_id, role, content, metadata_json, created_at)
-				VALUES (?, ?, ?, ?, ?, ?)
+				INSERT INTO messages (id, session_id, conversation_id, role, content, metadata_json, created_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?)
 			`).run(
 				id,
 				sessionId,
+				conversationId,
 				role,
 				content,
 				Object.keys(metadata).length ? JSON.stringify(metadata) : null,
 				createdAt,
 			);
+
+			if (conversationId) {
+				try {
+					db.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").run(
+						createdAt,
+						conversationId,
+					);
+				} catch {
+					/* ignore if table not present in legacy test */
+				}
+			}
 
 			db.prepare(`
 				DELETE FROM messages WHERE session_id = ? AND id NOT IN (
@@ -290,6 +305,7 @@ function appendMessage(sessionId, message) {
 	session.conversations.push({
 		id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
 		createdAt: new Date().toISOString(),
+		conversationId,
 		...message,
 	});
 
@@ -542,6 +558,7 @@ module.exports = {
 	DEFAULT_PROFILE,
 	DEFAULT_REMINDERS,
 	DEFAULT_TASKS,
+	ensureDbSession,
 	addMemory,
 	addReminder,
 	addTask,

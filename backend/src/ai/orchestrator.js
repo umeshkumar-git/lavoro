@@ -164,6 +164,7 @@ class AIOrchestrator {
 
 		return {
 			sessionId: request.sessionId,
+			conversationId: request.conversationId || null,
 			message,
 			mode,
 			projectRoot: process.cwd(),
@@ -172,6 +173,7 @@ class AIOrchestrator {
 				mode,
 				message,
 				sessionId: request.sessionId,
+				conversationId: request.conversationId || null,
 				context,
 			},
 		};
@@ -182,11 +184,13 @@ class AIOrchestrator {
 			role: "user",
 			content: prepared.message,
 			mode: prepared.mode,
+			conversationId: prepared.conversationId || null,
 		});
 		appendMessage(prepared.sessionId, {
 			role: "assistant",
 			content: assistantText,
 			mode: prepared.mode,
+			conversationId: prepared.conversationId || null,
 			tools,
 		});
 		recordProductivityMemory(

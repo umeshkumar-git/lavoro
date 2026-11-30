@@ -287,8 +287,8 @@ a:focus-visible,
 	left: calc(100% + 12px);
 	top: 50%;
 	transform: translateY(-50%) scale(0.95);
-	background-color: var(--text-primary);
-	color: var(--canvas);
+	background-color: #0f172a;
+	color: #ffffff;
 	font-size: 0.76rem;
 	font-weight: 500;
 	white-space: nowrap;
@@ -296,17 +296,23 @@ a:focus-visible,
 	border-radius: var(--radius-sm);
 	pointer-events: none;
 	opacity: 0;
+	visibility: hidden;
 	box-shadow: var(--shadow-sm);
 	transition:
 		opacity var(--transition-fast),
+		visibility var(--transition-fast),
 		transform var(--transition-fast);
 	z-index: 100;
 }
 
 .nav-item:hover .nav-tooltip,
 .icon-action-btn:hover .nav-tooltip,
-.user-avatar-btn:hover .nav-tooltip {
+.user-avatar-btn:hover .nav-tooltip,
+.nav-item:focus-visible .nav-tooltip,
+.icon-action-btn:focus-visible .nav-tooltip,
+.user-avatar-btn:focus-visible .nav-tooltip {
 	opacity: 1;
+	visibility: visible;
 	transform: translateY(-50%) scale(1);
 }
 

@@ -50,3 +50,39 @@ This document tracks phase-by-phase implementation progress, code reviews, autom
 
 ### Next Phase:
 - **Phase 1: Architecture, Data Models & Migration 006** (Create `conversations` table, isolate `rag_documents`, implement conversation service and API routes).
+
+---
+
+## Phase 1: Architecture, Data Models & Migration 006
+
+**Implementation status:** Completed  
+**Date:** December 1, 2026  
+**Git Branch:** `feat/phase-1-conversations`  
+
+### Files Created:
+- `backend/src/db/migrations/006_create_conversations_and_document_ownership.sql` (Creates `conversations` table, adds `conversation_id` to `messages`, adds `session_id`/`user_id` to `rag_documents` with composite indices).
+- `backend/src/repositories/conversationRepository.js` (SQLite & in-memory repository implementing conversation persistence, FK enforcement, soft session auto-creation, and cascades).
+- `backend/src/services/conversationService.js` (Multi-tenant conversation lifecycle: list, create with auto-title extraction, get, update, pin, delete with ownership isolation).
+- `backend/src/routes/conversationRoutes.js` (REST endpoints mounted at `/api/conversations`).
+- `tests/unit/conversations.test.js` (9 comprehensive unit tests verifying CRUD, title truncation, pin ordering, session/user security boundary, and cascade deletes).
+
+### Files Modified:
+- `backend/src/shared/schemas.js` (Added `conversationCreateSchema`, `conversationUpdateSchema`, and optional `conversationId` to `chatMessageSchema`).
+- `backend/src/ai/orchestrator.js` (Stored messages link to active `conversation_id` and update conversation timestamp).
+- `backend/src/data/store.js` (Updated `appendMessage` to link conversation IDs and bump conversation `updated_at`).
+- `backend/src/routes/index.js` & `backend/src/app.js` (Mounted `/api/conversations`, integrated active conversation binding in `/api/chat` and `/api/chat/stream`, SSE emits `event: conversation`).
+- `frontend/style.css` (Fixed `.nav-tooltip` contrast ratio to 16:1 with `visibility: hidden` when not hovered, ensuring 100% axe-core WCAG compliance).
+- `tests/persistence.test.js` (Updated to verify all 6 database migrations and `conversations` table schema).
+
+### Testing Verification Gate:
+| Test Suite | Command | Total | Passed | Failed | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **In-Process Tests** | `npm test` | 118 | 118 | 0 | **PASS** |
+| **Line Coverage** | `npm run test:coverage` | 5,637 lines | 4,774 (84.69%) | 0 | **PASS** |
+| **Linter** | `npm run lint` | - | 0 errors | 0 warnings | **PASS** |
+| **Static Build** | `npm run build` | - | Valid | 0 errors | **PASS** |
+| **Playwright E2E** | `npx playwright test` | 6 | 6 | 0 | **PASS** |
+
+### Next Phase:
+- **Phase 2: Modern Conversational Interface (Module A)** (ChatGPT-style multi-conversation sidebar, chronological grouping, search, rename/pin/delete modals, message actions, streaming controls, and follow-up chips).
+
