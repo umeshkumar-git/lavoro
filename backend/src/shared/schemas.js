@@ -119,7 +119,17 @@ const chatMessageSchema = z.object({
 		.min(1, "Message cannot be empty.")
 		.max(2000, "Message must be under 2000 characters."),
 	mode: z
-		.enum(["assistant", "briefing", "planner", "tasks", "email", "summary", "research"])
+		.enum([
+			"assistant",
+			"briefing",
+			"planner",
+			"tasks",
+			"email",
+			"summary",
+			"research",
+			"knowledge",
+			"code",
+		])
 		.optional(),
 	sessionId: z.string().trim().max(100).optional(),
 	conversationId: z.string().trim().max(100).optional(),

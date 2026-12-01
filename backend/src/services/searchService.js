@@ -22,9 +22,10 @@ const PRODUCTIVITY_EXCLUSIONS = [
 
 const SEARCH_INTENT_PATTERNS = [
 	/^\/search\b/i,
-	/\b(latest|today|yesterday|this week|this month|current|recent|breaking|news)\b/i,
+	/\b(latest|breaking|news|recent developments|current pricing|current trends)\b/i,
+	/\b(what happened|today'?s news|news today|events today|this week'?s news)\b/i,
 	/\b(2025|2026|2027)\b/,
-	/\b(what happened|developments in|state of|trends in)\b/i,
+	/\b(developments in|state of|trends in)\b/i,
 	/\b(compare|pricing|cost|price|release date|version|benchmark)\b/i,
 	/\b(internship opportunities|openings|find the best|best .* resources)\b/i,
 	/\b(search the web|look up online|web search)\b/i,

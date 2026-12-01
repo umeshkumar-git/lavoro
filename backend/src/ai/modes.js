@@ -104,6 +104,35 @@ const AI_MODES = {
 		responseGuide:
 			"Decompose the objective into bounded sub-questions, analyze multiple sources, highlight conflicting claims and limitations, and produce a cited structured report.",
 	},
+	knowledge: {
+		label: "Knowledge Base",
+		description:
+			"Retrieve personal notes, indexed documents, and archived references via semantic RAG search.",
+		keywords: [
+			"knowledge base",
+			"search my notes",
+			"query documents",
+			"from my notes",
+			"uploaded document",
+		],
+		responseGuide:
+			"Ground answers strictly in indexed workspace documents and cite matching notes with relevance context.",
+	},
+	code: {
+		label: "Code Assistant",
+		description:
+			"Explain code, review architecture, identify potential bugs, and recommend clean refactors.",
+		keywords: [
+			"review code",
+			"explain code",
+			"potential bugs",
+			"refactor",
+			"stack trace",
+			"codebase",
+		],
+		responseGuide:
+			"Provide precise technical explanations, edge-case analysis, security checks, and clean code recommendations.",
+	},
 };
 
 const DEFAULT_MODE = "assistant";

@@ -130,18 +130,37 @@ class GeminiProvider {
 
 				if (typeof model.generateContentStream === "function") {
 					hasStreamMethod = true;
-					const streamResult = await model.generateContentStream(prompt, {
-						signal,
-					});
-					for await (const chunk of streamResult.stream) {
-						if (signal?.aborted) return;
-						const chunkText =
-							typeof chunk.text === "function" ? chunk.text() : chunk.text;
-						if (chunkText) {
-							yield { type: "token", text: chunkText, model: modelName };
-						}
+					const streamTimeoutMs = Number(process.env.GEMINI_STREAM_TIMEOUT_MS || 8000);
+					const timeoutController = new AbortController();
+					const onParentAbort = () => timeoutController.abort(signal.reason);
+					if (signal) {
+						if (signal.aborted) return;
+						signal.addEventListener("abort", onParentAbort, { once: true });
 					}
-					return;
+					const timer = setTimeout(
+						() => timeoutController.abort(new Error(`Gemini stream timed out after ${streamTimeoutMs}ms`)),
+						streamTimeoutMs,
+					);
+
+					let yieldedToken = false;
+					try {
+						const streamResult = await model.generateContentStream(prompt, {
+							signal: timeoutController.signal,
+						});
+						for await (const chunk of streamResult.stream) {
+							if (signal?.aborted) return;
+							const chunkText =
+								typeof chunk.text === "function" ? chunk.text() : chunk.text;
+							if (chunkText) {
+								yieldedToken = true;
+								yield { type: "token", text: chunkText, model: modelName };
+							}
+						}
+						if (yieldedToken) return;
+					} finally {
+						clearTimeout(timer);
+						if (signal) signal.removeEventListener("abort", onParentAbort);
+					}
 				}
 			} catch (err) {
 				if (signal?.aborted) return;
@@ -446,6 +465,8 @@ function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 		tasks: `Here is your prioritized task breakdown (Eisenhower Matrix):\n\n🔥 **Urgent & Important (Do Immediately)**:\n1. ${task1} (Due: Today)\n2. ${task2} (Due: Today)\n\n📌 **Important, Not Urgent (Schedule)**:\n3. Review team productivity metrics and project deliverables (Due: Tomorrow)\n\n💡 **Recommendation**: Tackle "${task1}" during your morning deep work block before meetings start.`,
 		email: `📬 **Email Triage Summary**:\n\n1. **High Priority**: *${emailSender1}* — **${email1}** (Action required)\n   • *Preview*: "Please review the proposed goals before our afternoon sync."\n   • *Action*: Review attached targets and provide confirmation.\n\n2. **Medium Priority**: *design@company.com* — **Dashboard refresh notes**\n   • *Preview*: "A few interface polish ideas are ready for review."\n   • *Action*: Queued for afternoon review block.\n\nWould you like me to draft a quick reply to ${emailSender1}?`,
 		summary: `📊 **Daily Executive Summary for ${dayName}**:\n\n• **Productivity Score**: 88/100\n• **Completed Key Focus**: Delivered primary project milestones, prepped client review, and resolved critical communications.\n• **Carried Over**: Team productivity metric review scheduled for tomorrow morning.\n• **Focus Recommendation**: Protect tomorrow's 09:30 AM deep work block.\n\nGreat execution today, ${firstName}!`,
+		knowledge: `📚 **Knowledge Base Retrieval**:\n\nI checked your indexed notes and project documents. Upload or add notes in the **Knowledge** workspace so I can ground answers directly in your references.`,
+		code: `💻 **Code Assistant Analysis**:\n\nTo review or debug code effectively:\n1. **Check invariants & input validation** (Zod schemas at API boundaries)\n2. **Verify async error & timeout paths** (` + "`AbortController`" + ` and explicit status checks)\n3. **Enforce least-privilege access control** (ownership checks and SSRF/path guards)\n\nShare a snippet or toggle **Codebase** context for targeted review!`,
 	};
 
 	return responses[mode] || responses.assistant;

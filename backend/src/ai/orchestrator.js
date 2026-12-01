@@ -1,12 +1,11 @@
 const { buildAssistantContext } = require("./context");
-const { detectMode } = require("./modes");
 const { buildPrompt } = require("./prompts");
 const { executeTool } = require("./tools");
-const { detectToolIntent } = require("./providers");
+const { routeIntent } = require("./agents/intentRouter");
+const { synthesizeResponse } = require("./agents/responseSynthesizer");
 const { addMemory, appendMessage } = require("../data/store");
 const {
 	searchService,
-	shouldUseWebSearch,
 	generateSearchQueries,
 } = require("../services/searchService");
 const { researchAgentService } = require("../services/researchAgentService");
@@ -88,16 +87,18 @@ class AIOrchestrator {
 
 		this.recordExchange(prepared, result.text, result.tools);
 
-		return {
-			success: true,
-			message: result.text,
+		return synthesizeResponse({
+			text: result.text,
 			tools: result.tools || [],
 			citations: prepared.metadata.webSearch?.citations || [],
-			searchQueries: prepared.metadata.webSearch?.queries || [],
+			agent: prepared.agentRoute?.agent || "assistant",
 			mode: prepared.mode,
 			model: result.model,
 			latencyMs: Date.now() - startedAt,
-		};
+			extra: {
+				searchQueries: prepared.metadata.webSearch?.queries || [],
+			},
+		});
 	}
 
 	async *stream(request) {
@@ -250,6 +251,7 @@ class AIOrchestrator {
 
 		yield {
 			type: "done",
+			agent: prepared.agentRoute?.agent || "assistant",
 			mode: prepared.mode,
 			model,
 			tools: executedTools,
@@ -262,16 +264,18 @@ class AIOrchestrator {
 	async prepare(request, options = {}) {
 		const message = validateMessage(request.message);
 		const attachments = validateAttachments(request.attachments);
-		const mode = detectMode(message, request.mode);
+		const agentRoute = routeIntent({
+			message,
+			requestedMode: request.mode,
+			webSearch: request.webSearch,
+			includeProject: Boolean(request.includeProject),
+		});
+		const mode = agentRoute.mode;
 		const projectStructure = request.includeProject
 			? await this.getProjectStructure()
 			: null;
 
-		const localToolMatch = detectToolIntent(message);
-		const webSearchDecision =
-			localToolMatch && request.webSearch !== true
-				? { needsSearch: false, reason: "local-tool-intent" }
-				: shouldUseWebSearch(message, { webSearch: request.webSearch, mode });
+		const webSearchDecision = agentRoute.webSearchDecision;
 
 		let webSearch = null;
 		if (webSearchDecision.needsSearch && options.performWebSearch) {
@@ -297,12 +301,14 @@ class AIOrchestrator {
 			conversationId: request.conversationId || null,
 			message,
 			mode,
+			agentRoute,
 			projectRoot: process.cwd(),
 			context,
 			webSearchDecision,
 			prompt: buildPrompt({ message, context }),
 			metadata: {
 				mode,
+				agent: agentRoute.agent,
 				message,
 				sessionId: request.sessionId,
 				conversationId: request.conversationId || null,

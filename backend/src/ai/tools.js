@@ -9,6 +9,7 @@ const {
 const { searchProject } = require("../utils/projectScanner");
 const { queryDocuments } = require("../services/ragService");
 const { searchService } = require("../services/searchService");
+const { runControlledTool } = require("./agents/toolRegistry");
 
 const TOOL_DECLARATIONS = [
 	{
@@ -144,126 +145,120 @@ const TOOL_DECLARATIONS = [
 /**
  * Executes a tool call safely against the workspace context.
  */
-async function executeTool(name, args = {}, context = {}) {
+async function executeVerifiedTool(name, args = {}, context = {}) {
 	const sessionId = context.sessionId || "default-session";
 	const projectRoot = context.projectRoot || process.cwd();
 
-	try {
-		switch (name) {
-			case "createTask": {
-				const title = String(args.title || "").trim();
-				if (!title) throw new Error("Task title is required.");
-				const tasks = addTask(sessionId, {
-					title,
-					priority: args.priority || "medium",
-					due: args.due || "today",
-					category: args.category || "general",
-				});
-				const created = tasks[0];
-				return {
-					success: true,
-					tool: name,
-					message: `Task added: "${created.title}" [Priority: ${created.priority}]`,
-					result: created,
-				};
-			}
-
-			case "addReminder": {
-				const title = String(args.title || "").trim();
-				if (!title) throw new Error("Reminder title is required.");
-				const reminders = addReminder(sessionId, {
-					title,
-					when: args.when || "today 18:00",
-				});
-				const created = reminders[0];
-				return {
-					success: true,
-					tool: name,
-					message: `Reminder set: "${created.title}" for ${created.when}`,
-					result: created,
-				};
-			}
-
-			case "createDailyPlan": {
-				const plan = createDailyPlan(sessionId, args.prompt || "");
-				return {
-					success: true,
-					tool: name,
-					message: `Daily plan created: ${plan.summary}`,
-					result: plan,
-				};
-			}
-
-			case "searchProject": {
-				const query = String(args.query || "").trim();
-				if (!query) throw new Error("Search query is required.");
-				const matches = await searchProject(projectRoot, query);
-				return {
-					success: true,
-					tool: name,
-					message: `Found ${matches.length} matches for "${query}".`,
-					result: matches.slice(0, 15),
-				};
-			}
-
-			case "queryDocuments": {
-				const query = String(args.query || "").trim();
-				if (!query) throw new Error("Query is required.");
-				const results = await queryDocuments(query, Number(args.limit) || 5);
-				return {
-					success: true,
-					tool: name,
-					message: `Retrieved ${results.length} relevant documents.`,
-					result: results,
-				};
-			}
-
-			case "getWorkspaceSummary": {
-				const tasks = getTasks(sessionId).filter((t) => t.status !== "done");
-				const reminders = getReminders(sessionId).filter((r) => !r.done);
-				const plans = getPlans(sessionId);
-				return {
-					success: true,
-					tool: name,
-					message: `Workspace contains ${tasks.length} active tasks and ${reminders.length} reminders.`,
-					result: {
-						activeTasks: tasks.slice(0, 8),
-						reminders: reminders.slice(0, 5),
-						latestPlan: plans[0] || null,
-					},
-				};
-			}
-
-			case "searchWeb": {
-				const query = String(args.query || "").trim();
-				if (!query) throw new Error("Search query is required.");
-				const webResult = await searchService.executeWebSearch(query, {
-					maxResults: Number(args.maxResults) || 5,
-					webSearch: true,
-					fetchContent: true,
-				});
-				return {
-					success: webResult.success,
-					tool: name,
-					message: `Consulted ${webResult.citations.length} web sources for "${query}".`,
-					result: webResult.citations,
-				};
-			}
-
-			default:
-				return {
-					success: false,
-					tool: name,
-					error: `Unknown tool: "${name}"`,
-				};
+	switch (name) {
+		case "createTask": {
+			const title = String(args.title || "").trim();
+			const tasks = addTask(sessionId, {
+				title,
+				priority: args.priority || "medium",
+				due: args.due || "today",
+				category: args.category || "general",
+			});
+			const created = tasks[0];
+			return {
+				success: true,
+				tool: name,
+				message: `Task added: "${created.title}" [Priority: ${created.priority}]`,
+				result: created,
+			};
 		}
-	} catch (error) {
-		return {
-			success: false,
-			tool: name,
-			error: error.message || "Tool execution failed.",
-		};
+
+		case "addReminder": {
+			const title = String(args.title || "").trim();
+			const reminders = addReminder(sessionId, {
+				title,
+				when: args.when || args.time || "today 18:00",
+			});
+			const created = reminders[0];
+			return {
+				success: true,
+				tool: name,
+				message: `Reminder set: "${created.title}" for ${created.when}`,
+				result: created,
+			};
+		}
+
+		case "createDailyPlan": {
+			const plan = createDailyPlan(sessionId, args.prompt || "");
+			return {
+				success: true,
+				tool: name,
+				message: `Daily plan created: ${plan.summary}`,
+				result: plan,
+			};
+		}
+
+		case "searchProject": {
+			const query = String(args.query || "").trim();
+			const matches = await searchProject(projectRoot, query);
+			return {
+				success: true,
+				tool: name,
+				message: `Found ${matches.length} matches for "${query}".`,
+				result: matches.slice(0, 15),
+			};
+		}
+
+		case "queryDocuments": {
+			const query = String(args.query || "").trim();
+			const results = await queryDocuments(query, Number(args.limit) || 5);
+			return {
+				success: true,
+				tool: name,
+				message: `Retrieved ${results.length} relevant documents.`,
+				result: results,
+			};
+		}
+
+		case "getWorkspaceSummary": {
+			const tasks = getTasks(sessionId).filter((t) => t.status !== "done");
+			const reminders = getReminders(sessionId).filter((r) => !r.done);
+			const plans = getPlans(sessionId);
+			return {
+				success: true,
+				tool: name,
+				message: `Workspace contains ${tasks.length} active tasks and ${reminders.length} reminders.`,
+				result: {
+					activeTasks: tasks.slice(0, 8),
+					reminders: reminders.slice(0, 5),
+					latestPlan: plans[0] || null,
+				},
+			};
+		}
+
+		case "searchWeb": {
+			const query = String(args.query || "").trim();
+			const webResult = await searchService.executeWebSearch(query, {
+				maxResults: Number(args.maxResults) || 5,
+				webSearch: true,
+				fetchContent: true,
+			});
+			return {
+				success: webResult.success,
+				tool: name,
+				message: `Consulted ${webResult.citations.length} web sources for "${query}".`,
+				result: webResult.citations,
+			};
+		}
+
+		default:
+			return {
+				success: false,
+				tool: name,
+				error: `Unknown tool: "${name}"`,
+			};
 	}
+}
+
+/**
+ * Executes a tool call safely through the controlled registry (allowlist, Zod validation, permissions, timeout, audit).
+ */
+async function executeTool(name, args = {}, context = {}) {
+	return runControlledTool(name, args, context, executeVerifiedTool);
 }
 
 /**

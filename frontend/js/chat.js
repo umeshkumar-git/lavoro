@@ -45,6 +45,14 @@ const chatState = {
 			label: "Deep Research",
 			description: "Multi-query search, source comparison, and structured reports.",
 		},
+		knowledge: {
+			label: "Knowledge Base",
+			description: "Query your personal notes and indexed documents.",
+		},
+		code: {
+			label: "Code Assistant",
+			description: "Explain code, review architecture, and find potential bugs.",
+		},
 	},
 	voiceActive: false,
 	recognition: null,
