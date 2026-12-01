@@ -209,6 +209,40 @@ const ragUploadSchema = z.object({
 	tags: z.string().trim().max(200).optional(),
 });
 
+const taskUpdateSchema = z
+	.object({
+		title: z.string().trim().min(1, "Task title cannot be empty.").max(200).optional(),
+		priority: z.enum(["high", "medium", "low"]).optional(),
+		due: z
+			.string()
+			.trim()
+			.refine((val) => isValidISODate(val), {
+				message:
+					"Due date must be a valid ISO date (e.g. YYYY-MM-DD or YYYY-MM-DDTHH:mm:ssZ).",
+			})
+			.optional(),
+		category: z.string().trim().max(100).optional(),
+		status: z.enum(["todo", "in-progress", "done"]).optional(),
+	})
+	.refine((data) => Object.keys(data).length > 0, {
+		message: "At least one task field to update is required.",
+	});
+
+const reminderUpdateSchema = z
+	.object({
+		title: z
+			.string()
+			.trim()
+			.min(1, "Reminder title cannot be empty.")
+			.max(200)
+			.optional(),
+		when: z.string().trim().min(1).max(100).optional(),
+		done: z.boolean().optional(),
+	})
+	.refine((data) => Object.keys(data).length > 0, {
+		message: "At least one reminder field to update is required.",
+	});
+
 const dailySummarySchema = z.object({
 	tasks: z.array(z.any()).default([]),
 	notes: z.array(z.string()).default([]),
@@ -222,7 +256,9 @@ module.exports = {
 	jobSchema,
 	profileSchema,
 	taskCreateSchema,
+	taskUpdateSchema,
 	reminderCreateSchema,
+	reminderUpdateSchema,
 	planCreateSchema,
 	chatMessageSchema,
 	webSearchQuerySchema,

@@ -16,6 +16,21 @@ const TOOL_SPECS = {
 			category: z.string().trim().max(100).optional(),
 		}),
 	},
+	updateTask: {
+		description: "Update a workspace task's status or priority",
+		requiredRole: null,
+		timeoutMs: DEFAULT_TOOL_TIMEOUT_MS,
+		schema: z
+			.object({
+				taskId: z.string().trim().max(100).optional(),
+				titleMatch: z.string().trim().max(200).optional(),
+				status: z.enum(["todo", "in-progress", "done"]).optional(),
+				priority: z.enum(["high", "medium", "low"]).optional(),
+			})
+			.refine((d) => Boolean(d.taskId || d.titleMatch), {
+				message: "taskId or titleMatch is required.",
+			}),
+	},
 	addReminder: {
 		description: "Schedule a reminder",
 		requiredRole: null,

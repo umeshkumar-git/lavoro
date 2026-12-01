@@ -300,10 +300,7 @@ a:focus-visible,
 	opacity: 0;
 	visibility: hidden;
 	box-shadow: var(--shadow-sm);
-	transition:
-		opacity var(--transition-fast),
-		visibility var(--transition-fast),
-		transform var(--transition-fast);
+	transition: transform var(--transition-fast);
 	z-index: 100;
 }
 
@@ -1504,12 +1501,12 @@ a:focus-visible,
 }
 
 .task-item-card.completed {
-	opacity: 0.65;
+	background-color: var(--surface-subtle);
 }
 
 .task-item-card.completed .task-text-title {
 	text-decoration: line-through;
-	color: var(--text-muted);
+	color: var(--text-secondary);
 }
 
 .task-item-left {
@@ -1623,7 +1620,7 @@ a:focus-visible,
 }
 
 .task-ai-breakdown-btn {
-	color: var(--accent-hover);
+	color: var(--accent-text);
 }
 
 .task-ai-breakdown-btn:hover {
@@ -3295,4 +3292,44 @@ a:focus-visible,
 	align-items: center;
 	gap: 6px;
 	flex-shrink: 0;
+}
+
+/* --- Phase 7: Eisenhower Priority Strip & Briefing Pulse --- */
+.eisenhower-strip {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 12px 0 6px;
+}
+
+.eisenhower-pill {
+	font-size: 0.78rem;
+	font-weight: 600;
+	padding: 5px 10px;
+	border-radius: var(--radius-full);
+	border: 1px solid var(--border-subtle);
+	background-color: var(--surface-subtle);
+	color: var(--text-primary);
+}
+
+.eisenhower-high {
+	color: var(--priority-high);
+	background-color: var(--priority-high-bg);
+}
+
+.eisenhower-med {
+	color: var(--priority-med);
+	background-color: var(--priority-med-bg);
+}
+
+.eisenhower-low {
+	color: var(--priority-low);
+	background-color: var(--priority-low-bg);
+}
+
+.briefing-pulse-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 10px;
 }

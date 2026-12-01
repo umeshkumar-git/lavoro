@@ -268,6 +268,35 @@ function detectToolIntent(message) {
 	const text = String(message || "").trim();
 	const lower = text.toLowerCase();
 
+	// 0. Task Completion / Status Update
+	const completeMatch = text.match(
+		/\b(?:mark|complete|finish)\s+(?:task\s+)?["']?(.+?)["']?(?:\s+as\s+(done|completed|in[- ]progress|todo|high priority))?\s*$/i,
+	);
+	if (
+		completeMatch &&
+		/\b(mark|complete|finish)\b/i.test(lower) &&
+		(/\btask\b/i.test(lower) || /\bas\s+(done|completed|in[- ]progress|todo)\b/i.test(lower) || /^complete\s+/i.test(lower))
+	) {
+		const rawTarget = completeMatch[1]
+			.replace(/\s+(?:as\s+)?(?:done|completed)$/i, "")
+			.trim();
+		const targetStatus =
+			completeMatch[2] && /progress/i.test(completeMatch[2])
+				? "in-progress"
+				: completeMatch[2] && /todo/i.test(completeMatch[2])
+					? "todo"
+					: "done";
+		if (rawTarget) {
+			return {
+				name: "updateTask",
+				args: {
+					titleMatch: rawTarget,
+					status: targetStatus,
+				},
+			};
+		}
+	}
+
 	// 1. Task Creation
 	if (
 		/\b(add (?:a |an )?(?:high |medium |low )?(?:priority )?task|create (?:a |an )?(?:high |medium |low )?(?:priority )?task|new task|add to-do|add todo|add a to-do|create a to-do|put ['"].*?['"] on my task list)\b/i.test(
@@ -424,6 +453,13 @@ function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 	if (tool) {
 		if (tool.tool === "createTask") {
 			return `I have added the task **"${tool.args.title}"** to your workspace with **${tool.args.priority || "medium"} priority** (due: ${tool.args.due || "today"}). It is now tracked in your priority board.`;
+		}
+		if (tool.tool === "updateTask") {
+			if (tool.result?.success && tool.result?.result) {
+				const updated = tool.result.result;
+				return `Updated task **"${updated.title}"** -> status **${updated.status}**, priority **${updated.priority}**. Your productivity metrics have been synchronized.`;
+			}
+			return `I couldn't find a task matching **"${tool.args.titleMatch || tool.args.taskId}"** in your current workspace.`;
 		}
 		if (tool.tool === "addReminder") {
 			return `I've scheduled a reminder for you: **"${tool.args.title}"** set for **${tool.args.when || "today 18:00"}**. I will notify you when it is time.`;

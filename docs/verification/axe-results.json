@@ -6,7 +6,7 @@
       "violationsCount": 0,
       "criticalSeriousCount": 0,
       "violations": [],
-      "passesCount": 40,
+      "passesCount": 41,
       "passes": [
         {
           "id": "aria-allowed-attr",
@@ -165,12 +165,20 @@
           "help": "All page content should be contained by landmarks"
         },
         {
+          "id": "scrollable-region-focusable",
+          "help": "Scrollable region must have keyboard access"
+        },
+        {
           "id": "select-name",
           "help": "Select element must have an accessible name"
         }
       ],
-      "incompleteCount": 2,
+      "incompleteCount": 3,
       "incomplete": [
+        {
+          "id": "aria-prohibited-attr",
+          "help": "Elements must only use permitted ARIA attributes"
+        },
         {
           "id": "color-contrast",
           "help": "Elements must meet minimum color contrast ratio thresholds"

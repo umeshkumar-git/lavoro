@@ -369,6 +369,87 @@ function addTask(sessionId, task) {
 	return session.tasks;
 }
 
+function updateTask(sessionId, taskId, patch = {}) {
+	const db = getDb();
+	if (db) {
+		ensureDbSession(db, sessionId);
+		const existing = db
+			.prepare("SELECT * FROM tasks WHERE id = ? AND session_id = ?")
+			.get(taskId, sessionId);
+		if (!existing) return null;
+
+		const next = {
+			title:
+				patch.title !== undefined
+					? String(patch.title).trim() || existing.title
+					: existing.title,
+			priority: patch.priority || existing.priority,
+			status: patch.status || existing.status,
+			due: patch.due !== undefined ? String(patch.due).trim() : existing.due,
+			category:
+				patch.category !== undefined
+					? String(patch.category).trim()
+					: existing.category,
+		};
+		const now = new Date().toISOString();
+		const tx = db.transaction(() => {
+			db.prepare(
+				"UPDATE tasks SET title = ?, priority = ?, status = ?, due = ?, category = ? WHERE id = ? AND session_id = ?",
+			).run(
+				next.title,
+				next.priority,
+				next.status,
+				next.due,
+				next.category,
+				taskId,
+				sessionId,
+			);
+			db.prepare("UPDATE sessions SET updated_at = ? WHERE id = ?").run(
+				now,
+				sessionId,
+			);
+		});
+		tx();
+		return getTasks(sessionId);
+	}
+
+	const session = getSession(sessionId);
+	const target = session.tasks.find((t) => t.id === taskId);
+	if (!target) return null;
+	if (patch.title !== undefined) {
+		target.title = String(patch.title).trim() || target.title;
+	}
+	if (patch.priority) target.priority = patch.priority;
+	if (patch.status) target.status = patch.status;
+	if (patch.due !== undefined) target.due = String(patch.due).trim();
+	if (patch.category !== undefined) target.category = String(patch.category).trim();
+	session.updatedAt = new Date().toISOString();
+	return session.tasks;
+}
+
+function deleteTask(sessionId, taskId) {
+	const db = getDb();
+	if (db) {
+		ensureDbSession(db, sessionId);
+		const info = db
+			.prepare("DELETE FROM tasks WHERE id = ? AND session_id = ?")
+			.run(taskId, sessionId);
+		if (!info.changes) return null;
+		db.prepare("UPDATE sessions SET updated_at = ? WHERE id = ?").run(
+			new Date().toISOString(),
+			sessionId,
+		);
+		return getTasks(sessionId);
+	}
+
+	const session = getSession(sessionId);
+	const before = session.tasks.length;
+	session.tasks = session.tasks.filter((t) => t.id !== taskId);
+	if (session.tasks.length === before) return null;
+	session.updatedAt = new Date().toISOString();
+	return session.tasks;
+}
+
 function getReminders(sessionId) {
 	return getSession(sessionId).reminders;
 }
@@ -415,6 +496,76 @@ function addReminder(sessionId, reminder) {
 
 	const session = getSession(sessionId);
 	session.reminders.unshift(nextReminder);
+	session.updatedAt = new Date().toISOString();
+	return session.reminders;
+}
+
+function updateReminder(sessionId, reminderId, patch = {}) {
+	const db = getDb();
+	if (db) {
+		ensureDbSession(db, sessionId);
+		const existing = db
+			.prepare("SELECT * FROM reminders WHERE id = ? AND session_id = ?")
+			.get(reminderId, sessionId);
+		if (!existing) return null;
+
+		const nextTitle =
+			patch.title !== undefined
+				? String(patch.title).trim() || existing.title
+				: existing.title;
+		const nextWhen =
+			patch.when !== undefined
+				? String(patch.when).trim() || existing.when_time
+				: existing.when_time;
+		const nextDone =
+			patch.done !== undefined ? (patch.done ? 1 : 0) : existing.done;
+		const now = new Date().toISOString();
+		const tx = db.transaction(() => {
+			db.prepare(
+				"UPDATE reminders SET title = ?, when_time = ?, done = ? WHERE id = ? AND session_id = ?",
+			).run(nextTitle, nextWhen, nextDone, reminderId, sessionId);
+			db.prepare("UPDATE sessions SET updated_at = ? WHERE id = ?").run(
+				now,
+				sessionId,
+			);
+		});
+		tx();
+		return getReminders(sessionId);
+	}
+
+	const session = getSession(sessionId);
+	const target = session.reminders.find((r) => r.id === reminderId);
+	if (!target) return null;
+	if (patch.title !== undefined) {
+		target.title = String(patch.title).trim() || target.title;
+	}
+	if (patch.when !== undefined) {
+		target.when = String(patch.when).trim() || target.when;
+	}
+	if (patch.done !== undefined) target.done = Boolean(patch.done);
+	session.updatedAt = new Date().toISOString();
+	return session.reminders;
+}
+
+function deleteReminder(sessionId, reminderId) {
+	const db = getDb();
+	if (db) {
+		ensureDbSession(db, sessionId);
+		const info = db
+			.prepare("DELETE FROM reminders WHERE id = ? AND session_id = ?")
+			.run(reminderId, sessionId);
+		if (!info.changes) return null;
+		db.prepare("UPDATE sessions SET updated_at = ? WHERE id = ?").run(
+			new Date().toISOString(),
+			sessionId,
+		);
+		return getReminders(sessionId);
+	}
+
+	const session = getSession(sessionId);
+	const before = session.reminders.length;
+	session.reminders = session.reminders.filter((r) => r.id !== reminderId);
+	if (session.reminders.length === before) return null;
 	session.updatedAt = new Date().toISOString();
 	return session.reminders;
 }
@@ -562,6 +713,10 @@ module.exports = {
 	addMemory,
 	addReminder,
 	addTask,
+	deleteReminder,
+	deleteTask,
+	updateReminder,
+	updateTask,
 	appendMessage,
 	createDailyPlan,
 	getConversation,

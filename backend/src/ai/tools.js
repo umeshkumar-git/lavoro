@@ -1,5 +1,6 @@
 const {
 	addTask,
+	updateTask,
 	addReminder,
 	createDailyPlan,
 	getTasks,
@@ -40,6 +41,32 @@ const TOOL_DECLARATIONS = [
 				},
 			},
 			required: ["title"],
+		},
+	},
+	{
+		name: "updateTask",
+		description:
+			"Updates an existing task's status (todo, in-progress, done) or priority by task ID or matching title.",
+		parameters: {
+			type: "object",
+			properties: {
+				taskId: {
+					type: "string",
+					description: "Exact task ID to update.",
+				},
+				titleMatch: {
+					type: "string",
+					description: "Title substring to locate the matching task.",
+				},
+				status: {
+					type: "string",
+					enum: ["todo", "in-progress", "done"],
+				},
+				priority: {
+					type: "string",
+					enum: ["high", "medium", "low"],
+				},
+			},
 		},
 	},
 	{
@@ -164,6 +191,40 @@ async function executeVerifiedTool(name, args = {}, context = {}) {
 				tool: name,
 				message: `Task added: "${created.title}" [Priority: ${created.priority}]`,
 				result: created,
+			};
+		}
+
+		case "updateTask": {
+			const currentTasks = getTasks(sessionId);
+			let target = null;
+			if (args.taskId) {
+				target = currentTasks.find((t) => t.id === args.taskId) || null;
+			} else if (args.titleMatch) {
+				const needle = String(args.titleMatch).trim().toLowerCase();
+				target =
+					currentTasks.find((t) =>
+						String(t.title || "")
+							.toLowerCase()
+							.includes(needle),
+					) || null;
+			}
+			if (!target) {
+				return {
+					success: false,
+					tool: name,
+					error: "No matching task found in workspace.",
+				};
+			}
+			const updatedList = updateTask(sessionId, target.id, {
+				status: args.status,
+				priority: args.priority,
+			});
+			const updated = updatedList?.find((t) => t.id === target.id) || target;
+			return {
+				success: true,
+				tool: name,
+				message: `Task updated: "${updated.title}" [status: ${updated.status}, priority: ${updated.priority}]`,
+				result: updated,
 			};
 		}
 

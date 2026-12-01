@@ -17,13 +17,18 @@ const {
 	addReminder,
 	addTask,
 	createDailyPlan,
+	deleteReminder,
+	deleteTask,
 	getPlans,
 	getProfile,
 	getReminders,
 	getTasks,
 	resetSession,
 	updateProfile,
+	updateReminder,
+	updateTask,
 } = require("./data/store");
+const cache = require("./cache/memoryCache");
 const db = require("./db");
 const { createRequestLogger } = require("./middleware/requestLogger");
 const { createRateLimiter, aiRateLimiter } = require("./middleware/rateLimit");
@@ -33,7 +38,9 @@ const { USER_ROLES } = require("./shared/constants");
 const {
 	profileSchema,
 	taskCreateSchema,
+	taskUpdateSchema,
 	reminderCreateSchema,
+	reminderUpdateSchema,
 	planCreateSchema,
 	chatMessageSchema,
 } = require("./shared/schemas");
@@ -222,12 +229,42 @@ app.get("/api/tasks", (req, res) => {
 	res.json({ success: true, tasks: getTasks(getSessionId(req)) });
 });
 
-app.post("/api/tasks", validateBody(taskCreateSchema), (req, res) => {
+app.post("/api/tasks", validateBody(taskCreateSchema), async (req, res) => {
 	try {
-		const tasks = addTask(getSessionId(req), req.body);
+		const sessionId = getSessionId(req);
+		const tasks = addTask(sessionId, req.body);
+		await cache.del(`dashboard:summary:${sessionId}`);
 		res.json({ success: true, tasks });
 	} catch (error) {
 		sendError(res, error);
+	}
+});
+
+app.patch("/api/tasks/:id", validateBody(taskUpdateSchema), async (req, res) => {
+	try {
+		const sessionId = getSessionId(req);
+		const tasks = updateTask(sessionId, req.params.id, req.body);
+		if (!tasks) {
+			return res.status(404).json({ success: false, message: "Task not found." });
+		}
+		await cache.del(`dashboard:summary:${sessionId}`);
+		return res.json({ success: true, tasks });
+	} catch (error) {
+		return sendError(res, error);
+	}
+});
+
+app.delete("/api/tasks/:id", async (req, res) => {
+	try {
+		const sessionId = getSessionId(req);
+		const tasks = deleteTask(sessionId, req.params.id);
+		if (!tasks) {
+			return res.status(404).json({ success: false, message: "Task not found." });
+		}
+		await cache.del(`dashboard:summary:${sessionId}`);
+		return res.json({ success: true, tasks });
+	} catch (error) {
+		return sendError(res, error);
 	}
 });
 
@@ -235,12 +272,42 @@ app.get("/api/reminders", (req, res) => {
 	res.json({ success: true, reminders: getReminders(getSessionId(req)) });
 });
 
-app.post("/api/reminders", validateBody(reminderCreateSchema), (req, res) => {
+app.post("/api/reminders", validateBody(reminderCreateSchema), async (req, res) => {
 	try {
-		const reminders = addReminder(getSessionId(req), req.body);
+		const sessionId = getSessionId(req);
+		const reminders = addReminder(sessionId, req.body);
+		await cache.del(`dashboard:summary:${sessionId}`);
 		res.json({ success: true, reminders });
 	} catch (error) {
 		sendError(res, error);
+	}
+});
+
+app.patch("/api/reminders/:id", validateBody(reminderUpdateSchema), async (req, res) => {
+	try {
+		const sessionId = getSessionId(req);
+		const reminders = updateReminder(sessionId, req.params.id, req.body);
+		if (!reminders) {
+			return res.status(404).json({ success: false, message: "Reminder not found." });
+		}
+		await cache.del(`dashboard:summary:${sessionId}`);
+		return res.json({ success: true, reminders });
+	} catch (error) {
+		return sendError(res, error);
+	}
+});
+
+app.delete("/api/reminders/:id", async (req, res) => {
+	try {
+		const sessionId = getSessionId(req);
+		const reminders = deleteReminder(sessionId, req.params.id);
+		if (!reminders) {
+			return res.status(404).json({ success: false, message: "Reminder not found." });
+		}
+		await cache.del(`dashboard:summary:${sessionId}`);
+		return res.json({ success: true, reminders });
+	} catch (error) {
+		return sendError(res, error);
 	}
 });
 
@@ -248,9 +315,11 @@ app.get("/api/plans", (req, res) => {
 	res.json({ success: true, plans: getPlans(getSessionId(req)) });
 });
 
-app.post("/api/plans", aiRateLimiter, validateBody(planCreateSchema), (req, res) => {
+app.post("/api/plans", aiRateLimiter, validateBody(planCreateSchema), async (req, res) => {
 	try {
-		const plan = createDailyPlan(getSessionId(req), req.body.prompt || "");
+		const sessionId = getSessionId(req);
+		const plan = createDailyPlan(sessionId, req.body.prompt || "");
+		await cache.del(`dashboard:summary:${sessionId}`);
 		res.json({ success: true, plan });
 	} catch (error) {
 		sendError(res, error);

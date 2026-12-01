@@ -4,7 +4,7 @@
  * and morning briefing data with safe DOM construction against XSS.
  */
 
-import { apiGet, apiPost } from "./api.js";
+import { apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
 import { getUserProfile } from "./auth.js";
 
 export const plannerData = {
@@ -151,10 +151,8 @@ function btn(cls, text, title, onclick, ariaLabel) {
 	const b = el("button", cls, text);
 	b.type = "button";
 	if (title) b.title = title;
-	const label =
-		ariaLabel ||
-		title ||
-		(typeof text === "string" && text !== "✕" ? text : null);
+	const cleanText = typeof text === "string" ? text.trim() : "";
+	const label = ariaLabel || (cleanText && cleanText !== "✕" ? null : title);
 	if (label) b.setAttribute("aria-label", label);
 	if (onclick) b.onclick = onclick;
 	return b;
@@ -178,6 +176,22 @@ export async function loadPlannerData() {
 }
 
 export function renderTasksView(callbacks = {}) {
+	const summaryBar = document.getElementById("eisenhowerSummaryBar");
+	if (summaryBar) {
+		const active = plannerData.tasks.filter((t) => t.status !== "done");
+		const doFirst = active.filter((t) => normalizePriority(t.priority) === "high").length;
+		const schedule = active.filter((t) => normalizePriority(t.priority) === "medium").length;
+		const defer = active.filter((t) => normalizePriority(t.priority) === "low").length;
+		const doneCount = plannerData.tasks.filter((t) => t.status === "done").length;
+
+		summaryBar.replaceChildren(
+			el("div", "eisenhower-pill eisenhower-high", `Do First: ${doFirst}`),
+			el("div", "eisenhower-pill eisenhower-med", `Schedule: ${schedule}`),
+			el("div", "eisenhower-pill eisenhower-low", `Defer: ${defer}`),
+			el("div", "eisenhower-pill eisenhower-done", `Completed: ${doneCount}`),
+		);
+	}
+
 	const container = document.getElementById("tasksListContainer");
 	if (!container) return;
 	let filtered = plannerData.tasks;
@@ -209,15 +223,25 @@ export function renderTasksView(callbacks = {}) {
 				"task-checkbox-btn",
 				null,
 				isDone ? "Mark active" : "Mark complete",
-				() => {
-					task.status = isDone ? "todo" : "done";
-					callbacks.showToast?.(
-						task.status === "done"
-							? "Task marked complete."
-							: "Task marked active.",
-					);
+				async () => {
+					const nextStatus = isDone ? "todo" : "done";
+					task.status = nextStatus;
 					renderTasksView(callbacks);
-					callbacks.onDataChanged?.();
+					try {
+						const res = await apiPatch(`/api/tasks/${encodeURIComponent(task.id)}`, {
+							status: nextStatus,
+						});
+						if (res.success && res.tasks) plannerData.tasks = res.tasks;
+						callbacks.showToast?.(
+							nextStatus === "done"
+								? "Task marked complete."
+								: "Task marked active.",
+						);
+						renderTasksView(callbacks);
+						callbacks.onDataChanged?.();
+					} catch {
+						callbacks.showToast?.("Could not persist task status.");
+					}
 				},
 				isDone ? "Mark task as active" : "Mark task as complete",
 			);
@@ -250,12 +274,23 @@ export function renderTasksView(callbacks = {}) {
 					"task-action-btn",
 					"Priority",
 					"Change task priority",
-					() => {
+					async () => {
 						const cycle = { high: "medium", medium: "low", low: "high" };
-						task.priority = cycle[priority];
-						callbacks.showToast?.(`Priority changed to ${task.priority}.`);
+						const nextPriority = cycle[priority];
+						task.priority = nextPriority;
 						renderTasksView(callbacks);
-						callbacks.onDataChanged?.();
+						try {
+							const res = await apiPatch(
+								`/api/tasks/${encodeURIComponent(task.id)}`,
+								{ priority: nextPriority },
+							);
+							if (res.success && res.tasks) plannerData.tasks = res.tasks;
+							callbacks.showToast?.(`Priority changed to ${nextPriority}.`);
+							renderTasksView(callbacks);
+							callbacks.onDataChanged?.();
+						} catch {
+							callbacks.showToast?.("Could not update task priority.");
+						}
 					},
 					"Priority: change level",
 				),
@@ -263,11 +298,20 @@ export function renderTasksView(callbacks = {}) {
 					"task-action-btn",
 					"✕",
 					"Delete",
-					() => {
+					async () => {
 						plannerData.tasks = plannerData.tasks.filter((t) => t.id !== task.id);
-						callbacks.showToast?.("Task removed.");
 						renderTasksView(callbacks);
-						callbacks.onDataChanged?.();
+						try {
+							const res = await apiDelete(
+								`/api/tasks/${encodeURIComponent(task.id)}`,
+							);
+							if (res.success && res.tasks) plannerData.tasks = res.tasks;
+							callbacks.showToast?.("Task removed.");
+							renderTasksView(callbacks);
+							callbacks.onDataChanged?.();
+						} catch {
+							callbacks.showToast?.("Could not delete task.");
+						}
 					},
 					"Delete task",
 				),
@@ -358,10 +402,23 @@ export function renderRemindersView(callbacks = {}) {
 					"task-action-btn",
 					isDone ? "Undone" : "Done",
 					isDone ? "Mark reminder active" : "Mark reminder done",
-					() => {
-						rem.done = !rem.done;
+					async () => {
+						const nextDone = !rem.done;
+						rem.done = nextDone;
 						renderRemindersView(callbacks);
-						callbacks.onDataChanged?.();
+						try {
+							const res = await apiPatch(
+								`/api/reminders/${encodeURIComponent(rem.id)}`,
+								{ done: nextDone },
+							);
+							if (res.success && res.reminders) {
+								plannerData.reminders = res.reminders;
+							}
+							renderRemindersView(callbacks);
+							callbacks.onDataChanged?.();
+						} catch {
+							callbacks.showToast?.("Could not update reminder.");
+						}
 					},
 					isDone ? "Mark reminder active" : "Mark reminder done",
 				),
@@ -369,13 +426,24 @@ export function renderRemindersView(callbacks = {}) {
 					"task-action-btn",
 					"✕",
 					"Delete",
-					() => {
+					async () => {
 						plannerData.reminders = plannerData.reminders.filter(
 							(r) => r.id !== rem.id,
 						);
 						renderRemindersView(callbacks);
-						callbacks.onDataChanged?.();
-						callbacks.showToast?.("Reminder deleted.");
+						try {
+							const res = await apiDelete(
+								`/api/reminders/${encodeURIComponent(rem.id)}`,
+							);
+							if (res.success && res.reminders) {
+								plannerData.reminders = res.reminders;
+							}
+							renderRemindersView(callbacks);
+							callbacks.onDataChanged?.();
+							callbacks.showToast?.("Reminder deleted.");
+						} catch {
+							callbacks.showToast?.("Could not delete reminder.");
+						}
 					},
 					"Delete reminder",
 				),
@@ -526,6 +594,24 @@ export function renderBriefingView(callbacks = {}) {
 		const profile = getUserProfile();
 		if (profile?.goal) goalHeadline.textContent = profile.goal;
 	}
+	const pulseEl = document.getElementById("briefingPulseContent");
+	if (pulseEl) {
+		const total = plannerData.tasks.length;
+		const done = plannerData.tasks.filter((t) => t.status === "done").length;
+		const urgent = plannerData.tasks.filter(
+			(t) => normalizePriority(t.priority) === "high" && t.status !== "done",
+		).length;
+		const rate = total ? Math.round((done / total) * 100) : 0;
+		pulseEl.replaceChildren(
+			el("span", "meta-badge", `Completion: ${rate}% (${done}/${total})`),
+			el("span", "meta-badge", `Do First: ${urgent} urgent`),
+			el(
+				"span",
+				"meta-badge",
+				`Upcoming Alerts: ${plannerData.reminders.filter((r) => !r.done).length}`,
+			),
+		);
+	}
 	const weather = document.getElementById("briefingWeatherContent");
 	if (weather) weather.replaceChildren(el("p", null, plannerData.weatherSummary));
 
@@ -555,7 +641,7 @@ export function renderBriefingView(callbacks = {}) {
 									const res = await apiPost("/api/tasks", {
 										title: `Follow up with ${m.from}: ${m.subject}`,
 										priority: "high",
-										due: "Today",
+										due: new Date().toISOString().slice(0, 10),
 										category: "email",
 									});
 									if (res.tasks) plannerData.tasks = res.tasks;
