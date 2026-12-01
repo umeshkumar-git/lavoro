@@ -33,11 +33,13 @@ test("homepage serves the app shell with the premium dashboard HTML", async () =
 	const html = response.text;
 	assert.match(
 		html,
-		/Lavoro: Personal Daily Assistant/,
+		/Lavoro AI/,
 		"page should include the application title",
 	);
 	assert.match(html, /app-shell/, "page should render the app shell container");
 	assert.match(html, /chatMessages/, "chat container should be present");
+	assert.doesNotMatch(html, /id="viewBriefing"/, "briefing view should be removed");
+	assert.doesNotMatch(html, /id="viewDashboard"/, "dashboard view should be removed");
 });
 
 test("dashboard summary is served through the cache-friendly metrics endpoint", async () => {

@@ -10,6 +10,7 @@ test.describe("Phase 3 (Module B): Real-Time Web Search, Progress Events & Sourc
 	test("executes web search, displays query progress, clickable citations, expandable source cards, and persists across reload", async ({
 		page,
 	}) => {
+		test.setTimeout(45000);
 		// 1. Enable Web Search toggle in composer
 		const webSearchToggle = page.locator("#webSearchToggle");
 		await webSearchToggle.check();
@@ -22,12 +23,12 @@ test.describe("Phase 3 (Module B): Real-Time Web Search, Progress Events & Sourc
 
 		const assistantMsg = page.locator("article.message.assistant").last();
 		await expect(assistantMsg).toBeVisible({ timeout: 10000 });
-		await expect(assistantMsg).not.toHaveClass(/streaming/, { timeout: 15000 });
+		await expect(assistantMsg).not.toHaveClass(/streaming/, { timeout: 25000 });
 
 		// 3. Search progress indicator and queries should be visible
 		const progressBox = assistantMsg.locator(".search-progress-box");
 		await expect(progressBox).toBeVisible();
-		await expect(progressBox).toContainText(/Consulted \d+ source/);
+		await expect(progressBox).toContainText(/Consulted \d+(?:\s+web)?\s+source/i);
 
 		// 4. Inline citation pill [1] should link safely to external https source
 		const inlinePill = assistantMsg.locator(".inline-citation-pill").first();

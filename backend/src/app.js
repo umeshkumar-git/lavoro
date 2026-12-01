@@ -59,6 +59,8 @@ const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3-flash-preview";
 const GEMINI_MODEL_FALLBACKS = [
 	GEMINI_MODEL,
 	"gemini-3-flash-preview",
+	"gemini-3.8-flash",
+	"gemini-3.5-flash-lite",
 	"gemini-3.1-flash-lite",
 ].filter((modelName, index, models) => models.indexOf(modelName) === index);
 
@@ -67,7 +69,7 @@ const primaryProvider = new GeminiProvider({
 	modelNames: GEMINI_MODEL_FALLBACKS,
 	GoogleGenerativeAI,
 });
-const fallbackProvider = new DemoProvider();
+const fallbackProvider = process.env.NODE_ENV === "production" ? null : new DemoProvider();
 const ai = new AIOrchestrator({
 	primaryProvider,
 	fallbackProvider,
@@ -438,7 +440,7 @@ async function handleChatStream(req, res) {
 			if (event.type === "chunk" || event.type === "token") {
 				fullResponseText += event.text || "";
 				res.write(
-					`event: token\ndata: ${JSON.stringify({ text: event.text, type: "token", conversationId })}\n\n`,
+					`event: token\ndata: ${JSON.stringify({ text: event.text, model: event.model, type: "token", conversationId })}\n\n`,
 				);
 			} else if (event.type === "search") {
 				res.write(`event: search\ndata: ${JSON.stringify({ ...event, conversationId })}\n\n`);

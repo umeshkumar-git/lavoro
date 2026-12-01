@@ -1,128 +1,14 @@
 /**
- * Lavoro — Tasks, Reminders & Daily Planner
- * Manages task tracking, reminder scheduling, daily time-blocking,
- * and morning briefing data with safe DOM construction against XSS.
+ * Lavoro — Optional Tasks & Reminders Tool
+ * Manages user-created tasks and reminders with safe DOM construction against XSS.
  */
 
 import { apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
-import { getUserProfile } from "./auth.js";
 
 export const plannerData = {
 	tasks: [],
 	reminders: [],
-	plans: [],
-	calendarEvents: [
-		{ time: "09:00 AM", title: "Team Standup", duration: "30 min" },
-		{ time: "11:00 AM", title: "Project Review", duration: "1 hour" },
-		{ time: "02:00 PM", title: "Client Call", duration: "45 min" },
-		{ time: "04:00 PM", title: "Code Review", duration: "30 min" },
-	],
-	weatherSummary:
-		"24°C, Clear skies (Humidity 58%, Wind 9 km/h). Good conditions for focused work.",
-	emails: [
-		{
-			from: "manager@company.com",
-			subject: "Q4 Goals Discussion",
-			date: "Today, 8:15 AM",
-			unread: true,
-		},
-		{
-			from: "design@company.com",
-			subject: "Dashboard refresh notes",
-			date: "Yesterday",
-			unread: true,
-		},
-	],
 };
-
-export async function fetchLiveWeather() {
-	if (typeof window === "undefined" || typeof fetch === "undefined") return;
-
-	try {
-		let lat = 22.5726;
-		let lon = 88.3639;
-		let locationName = "Kolkata";
-
-		const profile = getUserProfile();
-		if (profile?.timezone?.includes("New_York")) {
-			lat = 40.7128;
-			lon = -74.006;
-			locationName = "New York";
-		} else if (profile?.timezone?.includes("London")) {
-			lat = 51.5074;
-			lon = -0.1278;
-			locationName = "London";
-		} else if (profile?.timezone?.includes("Delhi")) {
-			lat = 28.6139;
-			lon = 77.209;
-			locationName = "New Delhi";
-		}
-
-		if (navigator.geolocation) {
-			try {
-				const pos = await new Promise((resolve, reject) => {
-					navigator.geolocation.getCurrentPosition(resolve, reject, {
-						timeout: 2500,
-						maximumAge: 600000,
-					});
-				});
-				lat = pos.coords.latitude;
-				lon = pos.coords.longitude;
-				locationName = "Current Location";
-			} catch {
-				/* user opted out or timed out, use timezone default */
-			}
-		}
-
-		const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m`;
-		const res = await fetch(url);
-		if (res.ok) {
-			const data = await res.json();
-			if (data.current) {
-				const temp = Math.round(data.current.temperature_2m);
-				const hum = data.current.relative_humidity_2m;
-				const wind = Math.round(data.current.wind_speed_10m);
-				const code = data.current.weather_code;
-
-				let desc = "Clear skies";
-				let emoji = "☀️";
-				if (code >= 1 && code <= 3) {
-					desc = "Partly cloudy";
-					emoji = "🌤️";
-				} else if (code >= 45 && code <= 48) {
-					desc = "Foggy";
-					emoji = "🌫️";
-				} else if (code >= 51 && code <= 67) {
-					desc = "Light rain";
-					emoji = "🌧️";
-				} else if (code >= 71) {
-					desc = "Overcast";
-					emoji = "☁️";
-				}
-
-				plannerData.weatherSummary = `${emoji} ${temp}°C, ${desc} in ${locationName} (Humidity ${hum}%, Wind ${wind} km/h). Ideal environment for deep work.`;
-			}
-		}
-	} catch {
-		/* ignore live weather errors */
-	}
-}
-
-export function addFocusBlockForTask(taskTitle) {
-	const now = new Date();
-	now.setMinutes(now.getMinutes() + 15);
-	const hours = now.getHours();
-	const mins = now.getMinutes() < 30 ? "00" : "30";
-	const formattedHour = hours % 12 || 12;
-	const meridian = hours >= 12 ? "PM" : "AM";
-	const timeStr = `${String(formattedHour).padStart(2, "0")}:${mins} ${meridian}`;
-
-	plannerData.calendarEvents.push({
-		time: timeStr,
-		title: `🎯 Focus: ${taskTitle}`,
-		duration: "45 min",
-	});
-}
 
 let currentTaskFilter = "all";
 export const setTaskFilter = (f) => {
@@ -160,38 +46,19 @@ function btn(cls, text, title, onclick, ariaLabel) {
 
 export async function loadPlannerData() {
 	try {
-		const [t, r, p] = await Promise.allSettled([
+		const [t, r] = await Promise.allSettled([
 			apiGet("/api/tasks"),
 			apiGet("/api/reminders"),
-			apiGet("/api/plans"),
-			fetchLiveWeather(),
 		]);
 		if (t.status === "fulfilled" && t.value?.tasks) plannerData.tasks = t.value.tasks;
 		if (r.status === "fulfilled" && r.value?.reminders)
 			plannerData.reminders = r.value.reminders;
-		if (p.status === "fulfilled" && p.value?.plans) plannerData.plans = p.value.plans;
 	} catch (err) {
-		console.warn("Lavoro: Could not fetch planner data:", err);
+		console.warn("Lavoro: Could not fetch tools data:", err);
 	}
 }
 
 export function renderTasksView(callbacks = {}) {
-	const summaryBar = document.getElementById("eisenhowerSummaryBar");
-	if (summaryBar) {
-		const active = plannerData.tasks.filter((t) => t.status !== "done");
-		const doFirst = active.filter((t) => normalizePriority(t.priority) === "high").length;
-		const schedule = active.filter((t) => normalizePriority(t.priority) === "medium").length;
-		const defer = active.filter((t) => normalizePriority(t.priority) === "low").length;
-		const doneCount = plannerData.tasks.filter((t) => t.status === "done").length;
-
-		summaryBar.replaceChildren(
-			el("div", "eisenhower-pill eisenhower-high", `Do First: ${doFirst}`),
-			el("div", "eisenhower-pill eisenhower-med", `Schedule: ${schedule}`),
-			el("div", "eisenhower-pill eisenhower-low", `Defer: ${defer}`),
-			el("div", "eisenhower-pill eisenhower-done", `Completed: ${doneCount}`),
-		);
-	}
-
 	const container = document.getElementById("tasksListContainer");
 	if (!container) return;
 	let filtered = plannerData.tasks;
@@ -208,7 +75,7 @@ export function renderTasksView(callbacks = {}) {
 		);
 		container.replaceChildren(
 			el("div", "empty-state-box", null, [
-				el("p", null, "No tasks match this filter. Tell Lavoro your goals."),
+				el("p", null, "No tasks yet. Create one above or ask Lavoro in chat when needed."),
 				emptyBtn,
 			]),
 		);
@@ -376,7 +243,7 @@ export function renderRemindersView(callbacks = {}) {
 	if (!plannerData.reminders.length) {
 		container.replaceChildren(
 			el("div", "empty-state-box", null, [
-				el("p", null, "No reminders scheduled. Set a quick alert above."),
+				el("p", null, "No reminders yet. Set one above or ask Lavoro in chat."),
 			]),
 		);
 		return;
@@ -480,251 +347,5 @@ export async function handleCreateReminder(e, callbacks = {}) {
 		callbacks.showToast?.("Reminder scheduled.");
 	} catch {
 		callbacks.showToast?.("Could not schedule reminder.");
-	}
-}
-
-function getEventTiming(timeStr) {
-	const match = String(timeStr).match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
-	if (!match) return { label: "Scheduled", isNow: false, isPast: false };
-	let hour = parseInt(match[1], 10);
-	const minute = parseInt(match[2], 10);
-	const meridian = (match[3] || "").toUpperCase();
-	if (meridian === "PM" && hour < 12) hour += 12;
-	if (meridian === "AM" && hour === 12) hour = 0;
-
-	const now = new Date();
-	const curMins = now.getHours() * 60 + now.getMinutes();
-	const evMins = hour * 60 + minute;
-	const diff = evMins - curMins;
-
-	if (diff < -50) return { label: "Completed", isNow: false, isPast: true };
-	if (diff <= 15 && diff >= -50)
-		return { label: "Happening Now", isNow: true, isPast: false };
-	if (diff > 0 && diff <= 90)
-		return { label: `In ${diff}m`, isNow: false, isPast: false };
-	return { label: "Upcoming", isNow: false, isPast: false };
-}
-
-export function renderPlannerView(callbacks = {}) {
-	const timelineEl =
-		document.getElementById("plannerTimelineList") ||
-		document.getElementById("plannerTimeline");
-	if (timelineEl) {
-		timelineEl.replaceChildren(
-			...plannerData.calendarEvents.map((ev) => {
-				const timing = getEventTiming(ev.time);
-				const isFocus =
-					ev.title.toLowerCase().includes("focus") ||
-					ev.title.toLowerCase().includes("deep work");
-				return el(
-					"div",
-					`timeline-block${isFocus ? " focus-block" : ""}${timing.isNow ? " current-block" : ""}`,
-					null,
-					[
-						el("span", "timeline-time", ev.time),
-						el("div", "timeline-details", null, [
-							el("div", "timeline-title", null, [
-								document.createTextNode(ev.title),
-								el(
-									"span",
-									`badge-subtle ${timing.isNow ? "badge-active" : ""}`,
-									` · ${timing.label}`,
-								),
-							]),
-							el(
-								"div",
-								"timeline-subtitle",
-								`Duration: ${ev.duration || "45 min"} · Scheduled block`,
-							),
-						]),
-					],
-				);
-			}),
-		);
-	}
-
-	const currentGoal = document.getElementById("plannerCurrentGoal");
-	if (currentGoal) {
-		const profile = getUserProfile();
-		if (profile?.goal) currentGoal.textContent = profile.goal;
-	}
-
-	const focusListEl = document.getElementById("plannerFocusList");
-	if (focusListEl) {
-		const top = plannerData.tasks
-			.filter(
-				(t) => normalizePriority(t.priority) === "high" && t.status !== "done",
-			)
-			.slice(0, 3);
-		focusListEl.replaceChildren(
-			...(!top.length
-				? [el("p", null, "No urgent focus blocks pending.")]
-				: top.map((t) => {
-						const blockBtn = btn(
-							"task-action-btn",
-							"✦ Schedule Block",
-							"Schedule 45m deep work block",
-							() => {
-								addFocusBlockForTask(t.title);
-								callbacks.showToast?.(
-									`Scheduled focus interval for "${t.title}".`,
-								);
-								renderPlannerView(callbacks);
-							},
-						);
-						return el("div", "focus-mini-card", null, [
-							el("div", null, null, [
-								el("strong", null, t.title),
-								el("span", "priority-pill priority-high", "High"),
-							]),
-							el("div", null, null, [blockBtn]),
-						]);
-					})),
-		);
-	}
-}
-
-export function renderBriefingView(callbacks = {}) {
-	const dateSub = document.getElementById("briefingDateSubtitle");
-	if (dateSub) {
-		dateSub.textContent = `Start-of-day executive overview for ${new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(new Date())}`;
-	}
-	const goalHeadline = document.getElementById("briefingGoalHeadline");
-	if (goalHeadline) {
-		const profile = getUserProfile();
-		if (profile?.goal) goalHeadline.textContent = profile.goal;
-	}
-	const pulseEl = document.getElementById("briefingPulseContent");
-	if (pulseEl) {
-		const total = plannerData.tasks.length;
-		const done = plannerData.tasks.filter((t) => t.status === "done").length;
-		const urgent = plannerData.tasks.filter(
-			(t) => normalizePriority(t.priority) === "high" && t.status !== "done",
-		).length;
-		const rate = total ? Math.round((done / total) * 100) : 0;
-		pulseEl.replaceChildren(
-			el("span", "meta-badge", `Completion: ${rate}% (${done}/${total})`),
-			el("span", "meta-badge", `Do First: ${urgent} urgent`),
-			el(
-				"span",
-				"meta-badge",
-				`Upcoming Alerts: ${plannerData.reminders.filter((r) => !r.done).length}`,
-			),
-		);
-	}
-	const weather = document.getElementById("briefingWeatherContent");
-	if (weather) weather.replaceChildren(el("p", null, plannerData.weatherSummary));
-
-	const emails =
-		document.getElementById("briefingEmailContent") ||
-		document.getElementById("briefingEmailsContent");
-	if (emails) {
-		const unread = plannerData.emails.filter((e) => e.unread);
-		emails.replaceChildren(
-			...(!unread.length
-				? [el("p", null, "No unread urgent messages. Inbox zero achieved!")]
-				: unread.map((m) => {
-						const replyBtn = btn(
-							"task-action-btn",
-							"✦ Reply with AI",
-							"Draft AI response",
-							() => {
-								callbacks.onAiReply?.(m.from, m.subject);
-							},
-						);
-						const taskBtn = btn(
-							"task-action-btn",
-							"+ Add Task",
-							"Convert email to task",
-							async () => {
-								try {
-									const res = await apiPost("/api/tasks", {
-										title: `Follow up with ${m.from}: ${m.subject}`,
-										priority: "high",
-										due: new Date().toISOString().slice(0, 10),
-										category: "email",
-									});
-									if (res.tasks) plannerData.tasks = res.tasks;
-									callbacks.showToast?.(
-										"Created task from incoming email.",
-									);
-									callbacks.onDataChanged?.();
-								} catch {
-									callbacks.showToast?.("Could not add task.");
-								}
-							},
-						);
-						const readBtn = btn(
-							"task-action-btn",
-							"✓ Read",
-							"Mark as read",
-							() => {
-								m.unread = false;
-								callbacks.showToast?.("Marked as read.");
-								renderBriefingView(callbacks);
-								callbacks.onDataChanged?.();
-							},
-						);
-						return el("div", "briefing-email-card", null, [
-							el("div", null, null, [
-								el("strong", null, m.subject),
-								el(
-									"div",
-									"briefing-email-meta",
-									`From: ${m.from} · ${m.date}`,
-								),
-							]),
-							el("div", "briefing-email-actions", null, [
-								replyBtn,
-								taskBtn,
-								readBtn,
-							]),
-						]);
-					})),
-		);
-	}
-
-	const tasks = document.getElementById("briefingTasksContent");
-	if (tasks) {
-		const high = plannerData.tasks
-			.filter(
-				(t) => normalizePriority(t.priority) === "high" && t.status !== "done",
-			)
-			.slice(0, 3);
-		tasks.replaceChildren(
-			...(!high.length
-				? [el("p", null, "All urgent tasks cleared for today.")]
-				: high.map((t) => {
-						const breakdownBtn = btn(
-							"task-action-btn",
-							"✦ Break down",
-							"AI Subtask Breakdown",
-							() => callbacks.onAiBreakdown?.(t.title),
-						);
-						return el("div", "briefing-task-row", null, [
-							el("span", null, `○ ${t.title}`),
-							el("span", "priority-pill priority-high", "High"),
-							breakdownBtn,
-						]);
-					})),
-		);
-	}
-
-	const sched = document.getElementById("briefingScheduleContent");
-	if (sched) {
-		sched.replaceChildren(
-			...plannerData.calendarEvents.slice(0, 4).map((ev) => {
-				const timing = getEventTiming(ev.time);
-				return el("div", "briefing-sched-row", null, [
-					el("strong", null, ev.time),
-					el("span", null, ` ${ev.title} (${ev.duration})`),
-					el(
-						"span",
-						`badge-subtle ${timing.isNow ? "badge-active" : ""}`,
-						timing.label,
-					),
-				]);
-			}),
-		);
 	}
 }

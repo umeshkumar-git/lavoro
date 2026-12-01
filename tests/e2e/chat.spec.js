@@ -7,13 +7,20 @@ test.describe("Phase 2 (Module A): Modern Conversational Interface & Multi-Conve
 		await page.waitForLoadState("domcontentloaded");
 	});
 
-	test("creates conversations, searches, renames, pins, persists across reload, and deletes with confirmation", async ({
+	test("shows chat-first welcome & open sidebar on desktop, creates/searches/renames/pins/deletes conversations, and passes axe-core", async ({
 		page,
 	}) => {
-		// 1. Open collapsible conversation drawer
+		test.setTimeout(60000);
+		// 1. Desktop starts in chat view with neutral welcome & conversation drawer open
+		await expect(page.locator("#greetingHeading")).toHaveText("What can I help you with?");
+		const drawer = page.locator("#chatHistoryDrawer");
+		await expect(drawer).toBeVisible();
+
+		// Toggle drawer closed and open cleanly
 		const toggleBtn = page.locator("#toggleChatSidebarBtn");
 		await toggleBtn.click();
-		const drawer = page.locator("#chatHistoryDrawer");
+		await expect(drawer).not.toBeVisible();
+		await toggleBtn.click();
 		await expect(drawer).toBeVisible();
 
 		// 2. Send first prompt in initial conversation
@@ -24,7 +31,7 @@ test.describe("Phase 2 (Module A): Modern Conversational Interface & Multi-Conve
 
 		const assistantMsg = page.locator("article.message.assistant").last();
 		await expect(assistantMsg).toBeVisible({ timeout: 10000 });
-		await expect(assistantMsg).not.toHaveClass(/streaming/, { timeout: 15000 });
+		await expect(assistantMsg).not.toHaveClass(/streaming/, { timeout: 25000 });
 
 		// Verify message action controls & follow-up chips
 		await expect(assistantMsg.locator('button[aria-label="Copy response"]')).toBeVisible();
@@ -47,7 +54,10 @@ test.describe("Phase 2 (Module A): Modern Conversational Interface & Multi-Conve
 		await sendBtn.click();
 		const secondReply = page.locator("article.message.assistant").last();
 		await expect(secondReply).toBeVisible({ timeout: 10000 });
-		await expect(secondReply).not.toHaveClass(/streaming/, { timeout: 15000 });
+		await expect(secondReply).not.toHaveClass(/streaming/, { timeout: 25000 });
+		await expect(page.locator("#sidebarConversationsList")).toContainText("SQLite", {
+			timeout: 10000,
+		});
 
 		// 4. Filter conversations via search input
 		const searchInput = page.locator("#conversationSearchInput");
@@ -85,8 +95,7 @@ test.describe("Phase 2 (Module A): Modern Conversational Interface & Multi-Conve
 			{ timeout: 10000 },
 		);
 
-		// Re-open sidebar and confirm renamed & pinned conversation persisted
-		await page.locator("#toggleChatSidebarBtn").click();
+		// Confirm renamed & pinned conversation persisted in open desktop sidebar
 		await expect(page.locator("#sidebarConversationsList")).toContainText(
 			"Database Performance Notes",
 		);
@@ -116,7 +125,10 @@ test.describe("Phase 2 (Module A): Modern Conversational Interface & Multi-Conve
 
 	test("mobile layout renders responsive drawer and chat controls cleanly", async ({ page }) => {
 		await page.setViewportSize({ width: 375, height: 812 });
+		await page.goto("/");
+		await page.waitForLoadState("domcontentloaded");
 		await expect(page.locator("#mobileNav")).toBeVisible();
+		await expect(page.locator("#chatHistoryDrawer")).not.toBeVisible();
 
 		await page.locator("#toggleChatSidebarBtn").click();
 		await expect(page.locator("#chatHistoryDrawer")).toBeVisible();

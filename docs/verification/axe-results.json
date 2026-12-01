@@ -173,12 +173,8 @@
           "help": "Select element must have an accessible name"
         }
       ],
-      "incompleteCount": 3,
+      "incompleteCount": 2,
       "incomplete": [
-        {
-          "id": "aria-prohibited-attr",
-          "help": "Elements must only use permitted ARIA attributes"
-        },
         {
           "id": "color-contrast",
           "help": "Elements must meet minimum color contrast ratio thresholds"
@@ -360,7 +356,7 @@
           "help": "Elements should not have tabindex greater than zero"
         }
       ],
-      "incompleteCount": 2,
+      "incompleteCount": 3,
       "incomplete": [
         {
           "id": "aria-prohibited-attr",
@@ -369,6 +365,10 @@
         {
           "id": "color-contrast",
           "help": "Elements must meet minimum color contrast ratio thresholds"
+        },
+        {
+          "id": "label-content-name-mismatch",
+          "help": "Elements must have their visible text as part of their accessible name"
         }
       ]
     },
@@ -531,7 +531,7 @@
           "help": "Elements should not have tabindex greater than zero"
         }
       ],
-      "incompleteCount": 2,
+      "incompleteCount": 3,
       "incomplete": [
         {
           "id": "aria-prohibited-attr",
@@ -540,6 +540,10 @@
         {
           "id": "color-contrast",
           "help": "Elements must meet minimum color contrast ratio thresholds"
+        },
+        {
+          "id": "label-content-name-mismatch",
+          "help": "Elements must have their visible text as part of their accessible name"
         }
       ]
     }

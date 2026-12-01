@@ -6,9 +6,10 @@ test.describe("Item 1 & Task 3: Real Browser Markdown Rendering & Sanitization",
 		await page.waitForLoadState("domcontentloaded");
 	});
 
-	test("logs in with demo account, asks for a schedule, and asserts <table> renders with no raw |---| text", async ({
+	test("logs in with demo account, asks for a markdown comparison table, and asserts <table> renders with no raw |---| text", async ({
 		page,
 	}) => {
+		test.setTimeout(45000);
 		// 1. Log in with demo account
 		const openSettingsBtn = page.locator("#openSettingsBtn");
 		await openSettingsBtn.click();
@@ -24,17 +25,17 @@ test.describe("Item 1 & Task 3: Real Browser Markdown Rendering & Sanitization",
 		const sessionCode = page.locator("#activeSessionCode");
 		await expect(sessionCode).toContainText("admin@example.com");
 
-		// 2. Ask assistant for a daily schedule
+		// 2. Ask assistant for a structured markdown table
 		const userInput = page.locator("#userInput");
 		const sendBtn = page.locator("#sendBtn");
 
-		await userInput.fill("Please provide my daily schedule for today");
+		await userInput.fill("Compare REST vs GraphQL in a markdown table");
 		await sendBtn.click();
 
 		// 3. Wait for the assistant response to finish streaming
 		const assistantMsg = page.locator("article.message.assistant").last();
 		await expect(assistantMsg).toBeVisible({ timeout: 10000 });
-		await expect(assistantMsg).not.toHaveClass(/streaming/, { timeout: 15000 });
+		await expect(assistantMsg).not.toHaveClass(/streaming/, { timeout: 25000 });
 
 		// 4. Assert that a <table> element appears inside .message-content
 		const messageContent = assistantMsg.locator(".message-content");

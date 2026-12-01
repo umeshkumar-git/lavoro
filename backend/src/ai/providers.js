@@ -35,6 +35,34 @@ function extractChunkFunctionCalls(chunk) {
 	return [];
 }
 
+function extractValidCandidateParts(chunk) {
+	const rawParts = chunk?.candidates?.[0]?.content?.parts;
+	if (!Array.isArray(rawParts)) return [];
+	return rawParts.filter((part) => {
+		if (!part || typeof part !== "object") return false;
+		if (part.functionCall) return true;
+		if (typeof part.text === "string" && part.text.length > 0) return true;
+		return false;
+	});
+}
+
+function toContentParts(input) {
+	if (Array.isArray(input)) {
+		return input.map((item) => (typeof item === "string" ? { text: item } : item));
+	}
+	return [{ text: String(input || "") }];
+}
+
+function historyEndsWithFunctionCall(history) {
+	if (!Array.isArray(history) || history.length === 0) return false;
+	const last = history[history.length - 1];
+	return (
+		last?.role === "model" &&
+		Array.isArray(last?.parts) &&
+		last.parts.some((p) => Boolean(p?.functionCall))
+	);
+}
+
 class GeminiProvider {
 	constructor({ apiKey, modelNames, GoogleGenerativeAI }) {
 		this.modelNames = modelNames;
@@ -51,8 +79,16 @@ class GeminiProvider {
 		maxIterations = 4,
 		executeTool,
 		onToolCall,
+		structuredPrompt,
 	}) {
 		if (!this.client) return null;
+
+		const systemInstruction = structuredPrompt?.systemInstruction;
+		const initialInput = structuredPrompt?.userMessage || prompt;
+		const chatHistory =
+			Array.isArray(structuredPrompt?.history) && structuredPrompt.history.length > 0
+				? structuredPrompt.history
+				: undefined;
 
 		let lastError = null;
 		for (const modelName of this.modelNames) {
@@ -60,11 +96,12 @@ class GeminiProvider {
 				const model = this.client.getGenerativeModel({
 					model: modelName,
 					tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
+					...(systemInstruction ? { systemInstruction } : {}),
 				});
 
-				const chat = model.startChat();
+				const chat = model.startChat(chatHistory ? { history: chatHistory } : undefined);
 				const geminiCall = await callGemini(({ signal }) =>
-					chat.sendMessage(prompt, { signal }),
+					chat.sendMessage(initialInput, { signal }),
 				);
 
 				if (!geminiCall.success && geminiCall.isFallback) {
@@ -109,9 +146,35 @@ class GeminiProvider {
 					}
 
 					iteration++;
-					const nextCall = await callGemini(({ signal }) =>
-						chat.sendMessage(functionResponses, { signal }),
-					);
+					let nextCall;
+					if (
+						typeof model.generateContent === "function" &&
+						Array.isArray(chat?._history)
+					) {
+						if (!historyEndsWithFunctionCall(chat._history)) {
+							const modelParts = response?.response?.candidates?.[0]?.content?.parts ||
+								calls.map((fc) => ({ functionCall: fc }));
+							chat._history.push({
+								role: "user",
+								parts: toContentParts(iteration === 1 ? initialInput : functionResponses),
+							});
+							chat._history.push({
+								role: "model",
+								parts: modelParts,
+							});
+						}
+						chat._history.push({
+							role: "user",
+							parts: functionResponses,
+						});
+						nextCall = await callGemini(({ signal }) =>
+							model.generateContent({ contents: chat._history }, { signal }),
+						);
+					} else {
+						nextCall = await callGemini(({ signal }) =>
+							chat.sendMessage(functionResponses, { signal }),
+						);
+					}
 					if (!nextCall.success && nextCall.isFallback) {
 						return {
 							text: nextCall.text,
@@ -144,9 +207,17 @@ class GeminiProvider {
 		sessionId,
 		maxIterations = 4,
 		executeTool,
+		structuredPrompt,
 		signal,
 	}) {
 		if (!this.client) return;
+
+		const systemInstruction = structuredPrompt?.systemInstruction;
+		const initialInput = structuredPrompt?.userMessage || prompt;
+		const chatHistory =
+			Array.isArray(structuredPrompt?.history) && structuredPrompt.history.length > 0
+				? structuredPrompt.history
+				: undefined;
 
 		let hasStreamMethod = false;
 		let lastError = null;
@@ -157,10 +228,13 @@ class GeminiProvider {
 				const model = this.client.getGenerativeModel({
 					model: modelName,
 					tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
+					...(systemInstruction ? { systemInstruction } : {}),
 				});
 
 				const chat =
-					typeof model.startChat === "function" ? model.startChat() : null;
+					typeof model.startChat === "function"
+						? model.startChat(chatHistory ? { history: chatHistory } : undefined)
+						: null;
 				const canStreamChat =
 					chat && typeof chat.sendMessageStream === "function";
 				const canStreamDirect =
@@ -171,11 +245,11 @@ class GeminiProvider {
 					const inactivityTimeoutMs = Number(
 						process.env.GEMINI_STREAM_TIMEOUT_MS ||
 							process.env.GEMINI_STREAM_INACTIVITY_MS ||
-							12_000,
+							25_000,
 					);
 					const totalTimeoutMs = Number(
 						process.env.GEMINI_STREAM_TOTAL_TIMEOUT_MS ||
-							Math.max(45_000, inactivityTimeoutMs * 2),
+							Math.max(60_000, inactivityTimeoutMs * 2),
 					);
 					const timeoutController = new AbortController();
 					const onParentAbort = () => timeoutController.abort(signal.reason);
@@ -207,20 +281,26 @@ class GeminiProvider {
 						totalTimeoutMs,
 					);
 
-					let yieldedAny = false;
+					let yieldedText = false;
 					try {
-						let currentInput = prompt;
+						let currentInput = initialInput;
+						let explicitContents = null;
 						let iteration = 0;
 
 						while (iteration <= maxIterations) {
 							resetInactivityTimer();
-							const streamResult = canStreamChat
-								? await chat.sendMessageStream(currentInput, {
-										signal: timeoutController.signal,
-									})
-								: await model.generateContentStream(currentInput, {
-										signal: timeoutController.signal,
-									});
+							const streamResult = explicitContents
+								? await model.generateContentStream(
+										{ contents: explicitContents },
+										{ signal: timeoutController.signal },
+									)
+								: canStreamChat
+									? await chat.sendMessageStream(currentInput, {
+											signal: timeoutController.signal,
+										})
+									: await model.generateContentStream(currentInput, {
+											signal: timeoutController.signal,
+										});
 
 							// Attach a noop catch on the secondary tee'd response promise so
 							// aborted/failed Gemini streams never trigger an unhandledRejection crash.
@@ -232,15 +312,21 @@ class GeminiProvider {
 							}
 
 							const pendingCalls = [];
+							const capturedModelParts = [];
 							let turnYieldedText = false;
 
 							for await (const chunk of streamResult.stream) {
 								if (signal?.aborted) return;
 								resetInactivityTimer();
 
+								const candidateParts = extractValidCandidateParts(chunk);
+								if (candidateParts.length > 0) {
+									capturedModelParts.push(...candidateParts);
+								}
+
 								const chunkText = extractChunkText(chunk);
 								if (chunkText) {
-									yieldedAny = true;
+									yieldedText = true;
 									turnYieldedText = true;
 									yield { type: "token", text: chunkText, model: modelName };
 								}
@@ -264,7 +350,6 @@ class GeminiProvider {
 										message: formatToolMessage(call.name, toolResult),
 										result: toolResult,
 									};
-									yieldedAny = true;
 									yield event;
 									functionResponses.push({
 										functionResponse: {
@@ -276,19 +361,70 @@ class GeminiProvider {
 
 								iteration += 1;
 								if (canStreamChat) {
+									// Guard against @google/generative-ai ChatSession dropping functionCall
+									// turns or emitting legacy role: "function" rejected by Gemini 3.x models.
+									if (streamResult?.response) {
+										try {
+											await streamResult.response;
+										} catch {
+											/* handled via capturedModelParts fallback */
+										}
+									}
+									if (typeof chat.getHistory === "function") {
+										try {
+											await chat.getHistory();
+										} catch {
+											/* ignore */
+										}
+									}
+									if (
+										Array.isArray(chat._history) &&
+										!historyEndsWithFunctionCall(chat._history)
+									) {
+										const fallbackParts =
+											capturedModelParts.length > 0
+												? capturedModelParts
+												: pendingCalls.map((fc) => ({ functionCall: fc }));
+										chat._history.push({
+											role: "user",
+											parts: toContentParts(currentInput),
+										});
+										chat._history.push({
+											role: "model",
+											parts: fallbackParts,
+										});
+									}
+									if (canStreamDirect && Array.isArray(chat._history)) {
+										const modelTurnParts =
+											capturedModelParts.length > 0
+												? capturedModelParts
+												: pendingCalls.map((fc) => ({ functionCall: fc }));
+										const baseHistory =
+											explicitContents || [...chat._history];
+										if (explicitContents && !historyEndsWithFunctionCall(baseHistory)) {
+											baseHistory.push({
+												role: "model",
+												parts: modelTurnParts,
+											});
+										}
+										explicitContents = [
+											...baseHistory,
+											{ role: "user", parts: functionResponses },
+										];
+									}
 									currentInput = functionResponses;
 									continue;
 								}
 								break;
 							}
 
-							if (turnYieldedText || yieldedAny) {
+							if (turnYieldedText || yieldedText) {
 								return;
 							}
 							break;
 						}
 
-						if (yieldedAny) return;
+						if (yieldedText) return;
 					} finally {
 						if (inactivityTimer) clearTimeout(inactivityTimer);
 						clearTimeout(totalTimer);
@@ -339,6 +475,14 @@ class GeminiProvider {
 
 class DemoProvider {
 	async runAgentLoop({ prompt, sessionId, executeTool, onToolCall, metadata = {} }) {
+		if (Array.isArray(metadata.preExecutedTools) && metadata.preExecutedTools.length > 0) {
+			return {
+				text: createSynthesizedDemoResponse(metadata, metadata.preExecutedTools),
+				model: "demo",
+				tools: [],
+			};
+		}
+
 		const message = String(metadata.message || prompt || "").trim();
 		const toolCall = detectToolIntent(message);
 		const toolHistory = [];
@@ -598,7 +742,7 @@ function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 			return `I've scheduled a reminder for you: **"${tool.args.title}"** set for **${tool.args.when || "today 18:00"}**. I will notify you when it is time.`;
 		}
 		if (tool.tool === "createDailyPlan") {
-			return `I have constructed your time-blocked plan for today:\n\n| Time | Activity | Focus |\n| :--- | :--- | :--- |\n| 09:00 AM | Team Standup | Alignment |\n| 10:00 AM | Deep Work | Core Feature |\n| 02:00 PM | Code Review | Quality & Security |\n\n${tool.result?.result?.summary || "Focus blocks structured around your active tasks."}\n\nYour schedule is now synchronized with your active commitments.`;
+			return `I have drafted a structured plan based on your request:\n\n${tool.result?.result?.summary || "Focus blocks structured around your goals."}`;
 		}
 		if (tool.tool === "searchProject") {
 			return `I searched the project workspace for **"${tool.args.query}"** and found ${tool.result?.result?.length || 0} relevant locations.`;
@@ -611,20 +755,10 @@ function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 	const ctx = metadata.context || {};
 	const profile = ctx.profile || {};
 	const tasks = ctx.tasks || [];
-	const emails = ctx.dailyAssistant?.importantEmails || [];
-	const weather = ctx.dailyAssistant?.weather || "Clear skies, 22°C";
-	const firstName = (profile.name || "Umesh").split(" ")[0];
+	const firstName = profile.name ? profile.name.split(" ")[0] : "";
 
 	const now = new Date();
 	const dayName = new Intl.DateTimeFormat("en-US", { weekday: "long" }).format(now);
-	const hour = now.getHours();
-	const greeting =
-		hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-
-	const task1 = tasks[0]?.title || "Review daily schedule and prioritize urgent emails";
-	const task2 = tasks[1]?.title || "Prepare briefing notes for client review call";
-	const email1 = emails[0]?.subject || "Q4 Goals Discussion";
-	const emailSender1 = emails[0]?.from || "manager@company.com";
 
 	if (mode === "knowledge" && ctx.ragDocs?.length > 0) {
 		const docLines = ctx.ragDocs
@@ -636,16 +770,40 @@ function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 		return `### Document-Grounded Answer\n\nI retrieved **${ctx.ragDocs.length}** relevant section(s) from your isolated Knowledge Base:\n\n${docLines}\n\nLet me know if you want to explore a specific section further.`;
 	}
 
-	// Standard conversational responses by mode
+	const taskListText = tasks.length
+		? tasks.map((t, i) => `${i + 1}. **${t.title}** (${t.priority || "medium"})`).join("\n")
+		: "You do not have any tasks yet. Ask me to create one anytime if needed.";
+
+	if (/\b(compare|comparison|vs\.?|markdown table|table)\b/i.test(String(metadata.message || ""))) {
+		return `### Technical Comparison\n\n| Approach | Strengths | Common Use Cases |\n| :--- | :--- | :--- |\n| REST API | Simple HTTP caching, predictable resource URLs | Public APIs, CRUD services |\n| GraphQL | Flexible client-driven queries, single endpoint | Complex UI data graphs |\n| gRPC | Compact binary payloads, strict protobuf contracts | Low-latency microservice calls |\n\nLet me know if you want to explore trade-offs for a specific architecture.`;
+	}
+
+	const userQuestion = String(metadata.message || "").trim();
+	const isPureGreeting =
+		/^(hi|hello|hey|good morning|good afternoon|good evening|greetings)[!.?\s]*$/i.test(
+			userQuestion,
+		);
+	const assistantOfflineReply = isPureGreeting
+		? `${firstName ? `Hello ${firstName}! ` : "Hello! "}What question or topic would you like to explore today?`
+		: `Live AI generation is currently unavailable in offline demo mode for your question: **"${userQuestion || "your request"}"**.\n\nConfigure a valid \`GEMINI_API_KEY\` (or enable **Web Search** / upload documents in **Knowledge**) to receive real-time generated answers.`;
+
+	// Standard responses by mode (strictly grounded; never returns welcome brochure for questions)
 	const responses = {
-		assistant: `Hello ${firstName}! I am Lavoro, your AI personal daily assistant.\n\nI can help you:\n• Prepare your **Morning Briefing** with calendar and live weather context\n• Prioritize your **Tasks** using the Eisenhower matrix\n• Triage unread **Emails** and draft quick replies\n• Structure a realistic **Time-Blocked Day Plan**\n\nHow can I help you organize your workday right now?`,
-		briefing: `${greeting}, ${firstName}! Here is your executive briefing for ${dayName}:\n\n🌤️ **Weather & Environment**: ${weather}\n\n📅 **Key Schedule**:\n• **09:00 AM** — Team Standup (30 min)\n• **11:00 AM** — Project Review (1 hour)\n• **02:00 PM** — Client Call (Important, 45 min)\n• **04:00 PM** — Code Review (30 min)\n\n📬 **Priority Emails**:\n• **${emailSender1}** — *${email1}* (Action: review proposed targets before sync)\n\n⭐ **Top Priority Task**:\n• ${task1}\n\nHave a productive and focused ${dayName}!`,
-		planner: `Here is your suggested time-blocked daily schedule for ${dayName}:\n\n| Time | Activity | Focus |\n| :--- | :--- | :--- |\n| 08:30 - 09:00 | Morning Triage | Inbox & Daily Alignment |\n| 09:00 - 09:30 | Team Standup | Team Sync |\n| 09:30 - 11:00 | Deep Work Block 1 | ${task1} |\n| 11:00 - 12:00 | Project Review | Core Feature Milestones |\n| 12:00 - 01:00 | Lunch Break | Administrative Check-in |\n| 02:00 - 02:45 | Client Call | High Priority Sync |\n| 03:00 - 04:00 | Deep Work Block 2 | ${task2} |\n| 04:00 - 04:30 | Code Review | Quality & Security Pass |\n| 05:30 - 06:00 | Retrospective | Daily Wrap-up & Tomorrow Setup |\n\nWould you like to adjust any of these focus intervals?`,
-		tasks: `Here is your prioritized task breakdown (Eisenhower Matrix):\n\n🔥 **Urgent & Important (Do Immediately)**:\n1. ${task1} (Due: Today)\n2. ${task2} (Due: Today)\n\n📌 **Important, Not Urgent (Schedule)**:\n3. Review team productivity metrics and project deliverables (Due: Tomorrow)\n\n💡 **Recommendation**: Tackle "${task1}" during your morning deep work block before meetings start.`,
-		email: `📬 **Email Triage Summary**:\n\n1. **High Priority**: *${emailSender1}* — **${email1}** (Action required)\n   • *Preview*: "Please review the proposed goals before our afternoon sync."\n   • *Action*: Review attached targets and provide confirmation.\n\n2. **Medium Priority**: *design@company.com* — **Dashboard refresh notes**\n   • *Preview*: "A few interface polish ideas are ready for review."\n   • *Action*: Queued for afternoon review block.\n\nWould you like me to draft a quick reply to ${emailSender1}?`,
-		summary: `📊 **Daily Executive Summary for ${dayName}**:\n\n• **Productivity Score**: 88/100\n• **Completed Key Focus**: Delivered primary project milestones, prepped client review, and resolved critical communications.\n• **Carried Over**: Team productivity metric review scheduled for tomorrow morning.\n• **Focus Recommendation**: Protect tomorrow's 09:30 AM deep work block.\n\nGreat execution today, ${firstName}!`,
-		knowledge: `📚 **Knowledge Base Retrieval**:\n\nI checked your indexed notes and project documents. Upload or add notes in the **Knowledge** workspace so I can ground answers directly in your references.`,
-		code: `💻 **Code Assistant Analysis**:\n\nTo review or debug code effectively:\n1. **Check invariants & input validation** (Zod schemas at API boundaries)\n2. **Verify async error & timeout paths** (` + "`AbortController`" + ` and explicit status checks)\n3. **Enforce least-privilege access control** (ownership checks and SSRF/path guards)\n\nShare a snippet or toggle **Codebase** context for targeted review!`,
+		assistant: assistantOfflineReply,
+		research: `### Research Assistant Ready\n\nEnable **Web Search** or use the **Research** view to query live web sources and compile a cited report on your topic.`,
+		briefing: tasks.length
+			? `Here is a summary of your current tasks for ${dayName}:\n\n${taskListText}`
+			: `No preset briefing data is loaded. Add notes, documents, or tasks — or ask any real-time question with **Web Search** enabled!`,
+		planner: tasks.length
+			? `Here are the tasks currently in your workspace:\n\n${taskListText}\n\nTell me how you would like to organize them.`
+			: `You have no scheduled tasks yet. Share what you want to work on and I can help structure a plan.`,
+		tasks: `### Your Tasks\n\n${taskListText}`,
+		email: `No email inbox is connected. Paste an email draft or message below if you would like help summarizing or writing a reply.`,
+		summary: tasks.length
+			? `### Summary (${dayName})\n\n${taskListText}`
+			: `No workspace activity recorded yet for this session. Start chatting, researching, or indexing documents anytime.`,
+		knowledge: `### Knowledge Base Retrieval\n\nI checked your indexed notes and uploaded documents. Upload PDF, DOCX, TXT, or Markdown files in the **Knowledge** workspace so I can cite your materials directly.`,
+		code: `### Code Assistant\n\nTo inspect or debug code effectively:\n1. **Check invariants & input validation** (schemas at API boundaries)\n2. **Verify async error & timeout paths** (` + "`AbortController`" + ` and explicit status checks)\n3. **Enforce access control & safe parsing**\n\nShare a code snippet or enable **Codebase** context for targeted review.`,
 	};
 
 	return responses[mode] || responses.assistant;

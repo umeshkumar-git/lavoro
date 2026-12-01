@@ -6,7 +6,8 @@
 
 import { apiFetch, apiGet } from "./api.js";
 import { getUserProfile } from "./auth.js";
-import { plannerData } from "./tasks.js";
+
+const PRIMARY_UI_MODES = new Set(["assistant", "research", "knowledge", "code", "tasks"]);
 
 const chatState = {
 	isSending: false,
@@ -18,28 +19,8 @@ const chatState = {
 	mode: "assistant",
 	modes: {
 		assistant: {
-			label: "Daily Assistant",
-			description: "Executive concierge for scheduling and priorities.",
-		},
-		briefing: {
-			label: "Morning Briefing",
-			description: "Start-of-day overview: weather, calendar, urgent tasks.",
-		},
-		planner: {
-			label: "Day Planner",
-			description: "Time-blocked schedule and focus intervals.",
-		},
-		tasks: {
-			label: "Task Prioritization",
-			description: "Eisenhower Matrix task breakdown.",
-		},
-		email: {
-			label: "Email Triage",
-			description: "Summarize inbox and draft concise responses.",
-		},
-		summary: {
-			label: "Executive Summary",
-			description: "End-of-day retrospective and accomplishments.",
+			label: "AI Assistant",
+			description: "General reasoning, real-time Q&A, writing, and analysis.",
 		},
 		research: {
 			label: "Deep Research",
@@ -47,11 +28,15 @@ const chatState = {
 		},
 		knowledge: {
 			label: "Knowledge Base",
-			description: "Query your personal notes and indexed documents.",
+			description: "Query your personal notes and uploaded documents.",
 		},
 		code: {
 			label: "Code Assistant",
-			description: "Explain code, review architecture, and find potential bugs.",
+			description: "Explain code, debug errors, and review architecture.",
+		},
+		tasks: {
+			label: "Tasks & Notes",
+			description: "Optional task or reminder management when requested.",
 		},
 	},
 	voiceActive: false,
@@ -151,6 +136,8 @@ export const renderMarkdownToFragment = (md) => renderMessageContent(md, "assist
 export function scrollChatToBottom() {
 	const chat = document.getElementById("chatMessages");
 	if (chat) chat.scrollTop = chat.scrollHeight;
+	const thread = document.getElementById("chatThreadContainer");
+	if (thread) thread.scrollTop = thread.scrollHeight;
 }
 
 export function autoGrowTextarea() {
@@ -179,14 +166,10 @@ function formatToolExecutionMessage(toolName, rawMessage) {
 }
 
 function buildAssistantContext() {
-	return {
-		weather: plannerData.weatherSummary,
-		calendarEvents: plannerData.calendarEvents,
-		importantEmails: (plannerData.emails || []).filter((e) => e.unread),
-		tasks: plannerData.tasks,
-		reminders: plannerData.reminders,
-		profile: getUserProfile(),
-	};
+	const profile = getUserProfile();
+	const hasProfile =
+		profile && (profile.name || profile.role || profile.goal || profile.timezone);
+	return hasProfile ? { profile } : {};
 }
 
 export function setChatConversationId(conversationId) {
@@ -224,32 +207,26 @@ export function renderFollowUpSuggestions(mode = "assistant", onSelect) {
 
 	const suggestionsByMode = {
 		assistant: [
-			"Summarize key action items",
-			"Turn this into tasks for today",
-			"Give me a quick 3-bullet recap",
+			"Summarize the key points",
+			"Go deeper with examples",
+			"Compare pros and cons",
 		],
-		briefing: [
-			"What should I tackle first?",
-			"Draft replies to my urgent emails",
-			"Build a time-blocked schedule",
+		research: [
+			"Verify with additional sources",
+			"Compare key findings",
+			"Summarize takeaways cleanly",
 		],
-		planner: [
-			"Adjust schedule for a 30m break",
-			"Highlight my top 3 deep-work tasks",
-			"Export plan summary",
+		knowledge: [
+			"Search my uploaded notes for related details",
+			"Summarize key sections from this document",
+		],
+		code: [
+			"Show test cases for this implementation",
+			"Check edge cases and error handling",
 		],
 		tasks: [
-			"Break down the highest-priority task",
-			"Estimate time needed for each task",
-			"Create a focus plan for these",
-		],
-		email: [
-			"Make the reply more concise",
-			"List follow-up tasks from these emails",
-		],
-		summary: [
-			"What should carry over to tomorrow?",
-			"Identify productivity bottlenecks",
+			"Break this into clear action steps",
+			"Save these as tasks in my list",
 		],
 	};
 
@@ -431,11 +408,11 @@ function renderSearchProgress(messageElement, payload = {}) {
 			]),
 			queries.length
 				? el(
-						"div",
-						"search-query-chips",
-						null,
-						queries.map((q) => el("span", "search-query-chip", q)),
-					)
+					"div",
+					"search-query-chips",
+					null,
+					queries.map((q) => el("span", "search-query-chip", q)),
+				)
 				: null,
 		],
 	);
@@ -547,27 +524,27 @@ export function addMessage(content, role, options = {}) {
 
 	const bubble = isUser
 		? el("div", "message-bubble", null, [
-				renderMessageContent(content || "", "user"),
-				el("div", "user-msg-footer", null, [
-					timeLabel ? el("span", "msg-timestamp", timeLabel) : null,
-					buildMessageActions("user", article, options),
-				]),
-			])
+			renderMessageContent(content || "", "user"),
+			el("div", "user-msg-footer", null, [
+				timeLabel ? el("span", "msg-timestamp", timeLabel) : null,
+				buildMessageActions("user", article, options),
+			]),
+		])
 		: el("div", "message-bubble", null, [
-				el("div", "message-meta", null, [
-					el("span", "assistant-mark-small"),
-					el("strong", null, "Lavoro"),
-					el("span", "model-tag", options.model || "assistant"),
-					timeLabel ? el("span", "msg-timestamp", timeLabel) : null,
-				]),
-				el("div", "search-progress-tray"),
-				el("div", "tool-activity-tray"),
-				options.streaming
-					? el("div", "message-content", null, [renderThinking()])
-					: renderMessageContent(content || "", "assistant"),
-				el("div", "sources-tray"),
-				options.streaming ? null : buildMessageActions("assistant", article, options),
-			]);
+			el("div", "message-meta", null, [
+				el("span", "assistant-mark-small"),
+				el("strong", null, "Lavoro"),
+				el("span", "model-tag", options.model || "assistant"),
+				timeLabel ? el("span", "msg-timestamp", timeLabel) : null,
+			]),
+			el("div", "search-progress-tray"),
+			el("div", "tool-activity-tray"),
+			options.streaming
+				? el("div", "message-content", null, [renderThinking()])
+				: renderMessageContent(content || "", "assistant"),
+			el("div", "sources-tray"),
+			options.streaming ? null : buildMessageActions("assistant", article, options),
+		]);
 
 	article.appendChild(bubble);
 
@@ -643,6 +620,18 @@ export function stopStreaming() {
 	setSendingState(false);
 }
 
+function setChatStartedUI(started) {
+	chatState.hasStartedChat = Boolean(started);
+	const hero = document.getElementById("assistantHero");
+	if (hero) hero.hidden = Boolean(started);
+	const quickActions = document.getElementById("quickActionsBar");
+	if (quickActions) quickActions.hidden = Boolean(started);
+	const thread = document.getElementById("chatThreadContainer");
+	if (thread) thread.hidden = !started;
+	const emptyState = document.getElementById("assistantEmptyState");
+	if (emptyState) emptyState.hidden = Boolean(started);
+}
+
 export function resetChatSession(options = {}) {
 	stopStreaming();
 	hideFollowUpSuggestions();
@@ -652,13 +641,7 @@ export function resetChatSession(options = {}) {
 	chatState.lastFailedPrompt = null;
 	const messages = document.getElementById("chatMessages");
 	if (messages) messages.replaceChildren();
-	chatState.hasStartedChat = false;
-	const hero = document.getElementById("assistantHero");
-	if (hero) hero.hidden = false;
-	const thread = document.getElementById("chatThreadContainer");
-	if (thread) thread.hidden = true;
-	const emptyState = document.getElementById("assistantEmptyState");
-	if (emptyState) emptyState.hidden = false;
+	setChatStartedUI(false);
 	const input = document.getElementById("userInput");
 	if (input) {
 		input.value = "";
@@ -675,19 +658,12 @@ export function renderConversationHistory(messages = [], conversationId = null, 
 	if (!list) return;
 	list.replaceChildren();
 
-	const hero = document.getElementById("assistantHero");
-	const thread = document.getElementById("chatThreadContainer");
-
 	if (!messages.length) {
-		chatState.hasStartedChat = false;
-		if (hero) hero.hidden = false;
-		if (thread) thread.hidden = true;
+		setChatStartedUI(false);
 		return;
 	}
 
-	chatState.hasStartedChat = true;
-	if (hero) hero.hidden = true;
-	if (thread) thread.hidden = false;
+	setChatStartedUI(true);
 
 	for (const msg of messages) {
 		addMessage(msg.content, msg.role, {
@@ -710,19 +686,13 @@ export async function sendMessage(promptOverride, callbacks = {}) {
 		autoGrowTextarea();
 	}
 	hideFollowUpSuggestions();
-	const hero = document.getElementById("assistantHero");
-	if (hero) hero.hidden = true;
-	const thread = document.getElementById("chatThreadContainer");
-	if (thread) thread.hidden = false;
-	const emptyState = document.getElementById("assistantEmptyState");
-	if (emptyState) emptyState.hidden = true;
-	chatState.hasStartedChat = true;
+	setChatStartedUI(true);
 	chatState.lastFailedPrompt = null;
 
 	addMessage(prompt, "user", { callbacks });
 	const assistantMessage = addMessage("", "assistant", {
 		streaming: true,
-		model: "gemini-3-flash-preview",
+		model: "Lavoro AI",
 		callbacks,
 	});
 	setSendingState(true);
@@ -880,6 +850,10 @@ async function readServerStream(body, messageElement, callbacks = {}) {
 				payload.type === "token" ||
 				payload.type === "chunk"
 			) {
+				if (payload.model) {
+					const modelTag = messageElement.querySelector(".message-meta .model-tag");
+					if (modelTag) modelTag.textContent = payload.model;
+				}
 				const chunk = payload.text || payload.token || "";
 				fullText += chunk;
 				// Render tokens as they arrive as plain text without parsing markdown on every token
@@ -897,6 +871,10 @@ async function readServerStream(body, messageElement, callbacks = {}) {
 					{ isError: true, prompt: callbacks.prompt, callbacks },
 				);
 			} else if (eventType === "done" || payload.type === "done") {
+				if (payload.model) {
+					const modelTag = messageElement.querySelector(".message-meta .model-tag");
+					if (modelTag) modelTag.textContent = payload.model;
+				}
 				if (Array.isArray(payload.citations) && payload.citations.length) {
 					latestCitations = payload.citations;
 				}
@@ -930,13 +908,28 @@ async function readServerStream(body, messageElement, callbacks = {}) {
 		renderFollowUpSuggestions(chatState.mode, (followPrompt) =>
 			sendMessage(followPrompt, callbacks),
 		);
-	} else if (!toolItems.length && !messageElement.classList.contains("error-state")) {
-		updateMessage(
-			messageElement,
-			"I didn't receive a response. Please try again.",
-			null,
-			{ isError: true, prompt: callbacks.prompt, callbacks },
-		);
+	} else if (!messageElement.classList.contains("error-state")) {
+		if (toolItems.length > 0) {
+			const rendered = renderMessageContent("Completed.", "assistant");
+			const currentContent = messageElement.querySelector(".message-content");
+			if (currentContent) currentContent.replaceWith(rendered);
+			const bubble = messageElement.querySelector(".message-bubble");
+			if (bubble && !bubble.querySelector(".message-actions")) {
+				bubble.appendChild(
+					buildMessageActions("assistant", messageElement, {
+						prompt: callbacks.prompt,
+						callbacks,
+					}),
+				);
+			}
+		} else {
+			updateMessage(
+				messageElement,
+				"I didn't receive a response. Please try again.",
+				null,
+				{ isError: true, prompt: callbacks.prompt, callbacks },
+			);
+		}
 	}
 }
 
@@ -1008,7 +1001,25 @@ export function toggleVoiceInput(showToast) {
 export async function loadModes() {
 	try {
 		const res = await apiGet("/api/ai/modes");
-		if (res.modes) chatState.modes = res.modes;
+		if (res.modes) {
+			const filtered = {};
+			for (const key of PRIMARY_UI_MODES) {
+				if (res.modes[key]) {
+					filtered[key] =
+						key === "assistant"
+							? {
+								...res.modes[key],
+								label: "AI Assistant",
+								description:
+									"General reasoning, real-time Q&A, research, writing, and analysis.",
+							}
+							: res.modes[key];
+				}
+			}
+			if (Object.keys(filtered).length > 0) {
+				chatState.modes = filtered;
+			}
+		}
 	} catch {
 		/* fallback */
 	}

@@ -16,11 +16,14 @@ import {
 let currentUser = null;
 
 let userProfile = {
-	name: "Umesh Kumar",
-	role: "Professional",
-	goal: "Execute daily priorities efficiently and maintain focus",
-	workingHours: "09:00 - 18:00",
-	timezone: "Asia/Kolkata",
+	name: "",
+	role: "",
+	goal: "",
+	workingHours: "",
+	timezone:
+		typeof Intl !== "undefined"
+			? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+			: "UTC",
 };
 
 export function getAuthUser() {
@@ -129,26 +132,25 @@ export function handleResetSession() {
 }
 
 export function updateGreetingHeading() {
-	const hour = new Date().getHours();
-	let period = "evening";
-	if (hour >= 5 && hour < 12) period = "morning";
-	else if (hour >= 12 && hour < 17) period = "afternoon";
-
-	const firstName = (userProfile?.name || "Umesh").split(" ")[0];
 	const heading = document.getElementById("greetingHeading");
 	const sub = document.getElementById("greetingSubheading");
 
-	if (heading) heading.textContent = `Good ${period}, ${firstName}.`;
-	if (sub) sub.textContent = "What would you like to accomplish today?";
+	if (heading) heading.textContent = "What can I help you with?";
+	if (sub) {
+		sub.textContent =
+			"Ask questions, explore ideas, research the web, analyze documents, or build something new.";
+	}
 
-	const initials = (userProfile?.name || "UK")
+	const displayName = (userProfile?.name || currentUser?.name || "AI").trim();
+	const initials = displayName
 		.split(" ")
+		.filter(Boolean)
 		.map((n) => n[0])
 		.join("")
 		.toUpperCase()
 		.slice(0, 2);
 	const avatarEl = document.getElementById("avatarInitials");
-	if (avatarEl) avatarEl.textContent = initials;
+	if (avatarEl) avatarEl.textContent = initials || "LA";
 }
 
 export function populateProfileForm() {

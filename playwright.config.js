@@ -27,5 +27,9 @@ module.exports = defineConfig({
 		url: "http://localhost:10000/api/health",
 		reuseExistingServer: true,
 		timeout: 60 * 1000,
+		env: {
+			...process.env,
+			ALLOW_DEMO_FALLBACK: "true",
+		},
 	},
 });

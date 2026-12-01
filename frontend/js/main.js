@@ -54,10 +54,6 @@ import {
 	handleCreateReminder,
 	handleCreateTask,
 	loadPlannerData,
-	normalizePriority,
-	plannerData,
-	renderBriefingView,
-	renderPlannerView,
 	renderRemindersView,
 	renderTasksView,
 	setTaskFilter,
@@ -70,7 +66,6 @@ const appState = {
 	knowledgeDocs: [],
 	userMemories: [],
 	conversations: [],
-	dashboardMetrics: null,
 };
 
 function el(tag, cls, text, children) {
@@ -138,20 +133,19 @@ export function setView(viewName) {
 	});
 
 	const titles = {
-		assistant: "Assistant Concierge",
-		tasks: "Tasks & Priorities",
-		planner: "Daily Time-Blocking",
-		reminders: "Alerts & Reminders",
-		briefing: "Executive Morning Briefing",
-		knowledge: "Knowledge Base (RAG)",
-		research: "Deep Research Agent",
-		conversations: "Conversation History",
-		dashboard: "Productivity Metrics",
+		assistant: "Chat",
+		tasks: "Tools · Tasks & Reminders",
+		knowledge: "Knowledge & Memory",
+		research: "Search & Research",
+		conversations: "Conversations",
 	};
 	const titleEl =
 		document.getElementById("currentViewLabel") ||
 		document.getElementById("headerViewTitle");
 	if (titleEl) titleEl.textContent = titles[viewName] || "Lavoro";
+	if (viewName === "tasks") {
+		loadPlannerData().then(renderCurrentView);
+	}
 	renderCurrentView();
 }
 
@@ -162,11 +156,16 @@ function getChatCallbacks() {
 			setActiveConversationId(convId);
 			loadConversations();
 		},
-		onToolExecuted: () => loadPlannerData().then(renderCurrentView),
+		onToolExecuted: () => {
+			if (appState.view === "tasks") {
+				loadPlannerData().then(renderCurrentView);
+			}
+		},
 		onStreamCompleted: () => {
-			loadPlannerData().then(renderCurrentView);
-			loadDashboardMetrics();
 			loadConversations();
+			if (appState.view === "tasks") {
+				loadPlannerData().then(renderCurrentView);
+			}
 		},
 	};
 }
@@ -177,36 +176,17 @@ export function dispatchChatPrompt(prompt) {
 }
 
 export function renderCurrentView() {
-	const callbacks = {
-		showToast,
-		onDataChanged: loadDashboardMetrics,
-		onAiBreakdown: (title) => {
-			dispatchChatPrompt(
-				`Break down this task into 3-4 concrete steps: "${title}"`,
-			);
-		},
-		onAiReply: (from, subject) => {
-			setMode("email");
-			dispatchChatPrompt(
-				`Draft a concise, professional reply to ${from} regarding: "${subject}"`,
-			);
-		},
-	};
-	if (appState.view === "tasks") renderTasksView(callbacks);
-	else if (appState.view === "reminders") renderRemindersView(callbacks);
-	else if (appState.view === "planner") renderPlannerView(callbacks);
-	else if (appState.view === "briefing") renderBriefingView(callbacks);
-	else if (appState.view === "knowledge") renderKnowledgeView();
+	const callbacks = { showToast };
+	if (appState.view === "tasks") {
+		renderTasksView(callbacks);
+		renderRemindersView(callbacks);
+	} else if (appState.view === "knowledge") renderKnowledgeView();
 	else if (appState.view === "research")
 		renderResearchView({
 			showToast,
-			onTasksCreated: async () => {
-				await loadPlannerData();
-				loadDashboardMetrics();
-			},
+			onTasksCreated: () => loadPlannerData(),
 		});
 	else if (appState.view === "conversations") renderConversationsView();
-	else if (appState.view === "dashboard") renderDashboardView();
 }
 
 export async function loadHealth() {
@@ -226,72 +206,6 @@ export async function loadHealth() {
 		if (diag) diag.textContent = data.model || "Gemini 3 Flash";
 	} catch {
 		/* ignore */
-	}
-}
-
-export async function loadDashboardMetrics() {
-	try {
-		const res = await apiGet("/api/dashboard/summary");
-		if (res.metrics) {
-			appState.dashboardMetrics = res.metrics;
-			if (appState.view === "dashboard") renderDashboardView();
-		}
-	} catch {
-		/* ignore */
-	}
-}
-
-export function renderDashboardView() {
-	const grid = document.getElementById("dashboardMetricsGrid");
-	const bars = document.getElementById("dashboardPriorityBars");
-	const tasks = plannerData.tasks || [];
-	const completed = tasks.filter((t) => t.status === "done").length;
-	const rate = tasks.length > 0 ? Math.round((completed / tasks.length) * 100) : 0;
-	const remCount = (plannerData.reminders || []).filter((r) => !r.done).length;
-	const totalAi =
-		appState.dashboardMetrics?.totalMessages || appState.conversations.length || 0;
-
-	if (grid) {
-		const metric = (lbl, val, sub) =>
-			el("div", "metric-card", null, [
-				el("span", "metric-label", lbl),
-				el("div", "metric-value", val),
-				el("span", "metric-sub", sub),
-			]);
-		grid.replaceChildren(
-			metric(
-				"Completed Tasks",
-				`${completed} / ${tasks.length}`,
-				`${rate}% completion rate`,
-			),
-			metric("Focus Blocks", "3", "Deep work intervals"),
-			metric("Active Reminders", String(remCount), "Scheduled alerts"),
-			metric("AI Interactions", String(totalAi), "Conversations & queries"),
-		);
-	}
-
-	if (bars) {
-		const high = tasks.filter((t) => normalizePriority(t.priority) === "high").length;
-		const med = tasks.filter(
-			(t) => normalizePriority(t.priority) === "medium",
-		).length;
-		const low = tasks.filter((t) => normalizePriority(t.priority) === "low").length;
-		const max = Math.max(high, med, low, 1);
-
-		const makeBar = (label, count, fill) => {
-			const fillEl = el("div", `priority-bar-fill ${fill}`);
-			fillEl.style.width = `${(count / max) * 100}%`;
-			return el("div", "priority-bar-row", null, [
-				el("span", "priority-bar-label", label),
-				el("div", "priority-bar-track", null, [fillEl]),
-				el("span", "priority-bar-count", String(count)),
-			]);
-		};
-		bars.replaceChildren(
-			makeBar("High Priority", high, "fill-high"),
-			makeBar("Medium", med, "fill-med"),
-			makeBar("Low", low, "fill-low"),
-		);
 	}
 }
 
@@ -819,37 +733,15 @@ function bindGlobalEvents() {
 	on("logoutBtn", "click", handleResetSession);
 	on("clearKnowledgeSearchBtn", "click", clearKnowledgeSearch);
 
-	on("refreshBriefingBtn", "click", async () => {
-		await loadPlannerData();
-		renderCurrentView();
-		showToast("Briefing refreshed with live weather.");
-	});
-	on("askAiBriefingBtn", "click", () => {
-		setMode("briefing");
-		dispatchChatPrompt("Deliver my morning briefing.");
-	});
-	on("aiPlanDayBtn", "click", () => {
-		setMode("planner");
-		dispatchChatPrompt("Plan my day based on scheduled tasks and events.");
-	});
-	on("refreshDashboardBtn", "click", async () => {
-		await loadDashboardMetrics();
-		renderDashboardView();
-		showToast("Productivity metrics updated.");
-	});
-
 	on("chatForm", "submit", (e) => {
 		e.preventDefault();
 		sendMessage(null, getChatCallbacks());
 	});
 	on("inlineTaskForm", "submit", (e) =>
-		handleCreateTask(e, { showToast, onDataChanged: loadDashboardMetrics }),
+		handleCreateTask(e, { showToast }),
 	);
 	on("inlineReminderForm", "submit", (e) =>
-		handleCreateReminder(e, {
-			showToast,
-			onDataChanged: loadDashboardMetrics,
-		}),
+		handleCreateReminder(e, { showToast }),
 	);
 	on("knowledgeSearchForm", "submit", handleKnowledgeSearch);
 	on("addMemoryForm", "submit", handleAddMemory);
@@ -864,10 +756,7 @@ function bindGlobalEvents() {
 	on("researchForm", "submit", (e) =>
 		handleRunResearch(e, {
 			showToast,
-			onTasksCreated: async () => {
-				await loadPlannerData();
-				loadDashboardMetrics();
-			},
+			onTasksCreated: () => loadPlannerData(),
 		}),
 	);
 	on("continueResearchForm", "submit", (e) =>
@@ -876,10 +765,7 @@ function bindGlobalEvents() {
 	on("convertResearchTasksBtn", "click", () =>
 		handleConvertResearchToTasks({
 			showToast,
-			onTasksCreated: async () => {
-				await loadPlannerData();
-				loadDashboardMetrics();
-			},
+			onTasksCreated: () => loadPlannerData(),
 		}),
 	);
 	on("exportResearchMdBtn", "click", () =>
@@ -962,7 +848,7 @@ function bindGlobalEvents() {
 					t.classList.toggle("active", isActive);
 					t.setAttribute("aria-selected", isActive ? "true" : "false");
 				});
-			renderTasksView({ showToast, onDataChanged: loadDashboardMetrics });
+			renderTasksView({ showToast });
 		}),
 	);
 }
@@ -970,15 +856,14 @@ function bindGlobalEvents() {
 async function initApp() {
 	applyTheme(appState.theme);
 	bindGlobalEvents();
+	setDrawerOpen(typeof window !== "undefined" ? window.innerWidth > 1024 : true);
 	await initAuth();
 	updateGreetingHeading();
 
 	await Promise.allSettled([
 		loadHealth(),
 		loadProfile(),
-		loadPlannerData(),
 		loadModes(),
-		loadDashboardMetrics(),
 		loadConversations(),
 		loadResearchReports(),
 		loadKnowledgeData(),

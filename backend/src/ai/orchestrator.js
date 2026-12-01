@@ -1,9 +1,9 @@
 const { buildAssistantContext } = require("./context");
-const { buildPrompt } = require("./prompts");
+const { buildPrompt, buildStructuredPrompt } = require("./prompts");
 const { executeTool } = require("./tools");
 const { routeIntent } = require("./agents/intentRouter");
 const { synthesizeResponse } = require("./agents/responseSynthesizer");
-const { addMemory, appendMessage } = require("../data/store");
+const { appendMessage } = require("../data/store");
 const { queryDocuments, formatDocumentCitations } = require("../services/ragService");
 const {
 	searchService,
@@ -33,6 +33,15 @@ function mergeToolCitations(existing = [], tools = []) {
 		}
 	}
 	return merged.map((c, idx) => ({ ...c, index: idx + 1 }));
+}
+
+function canUseFallbackProvider(fallbackProvider, primaryConfigured) {
+	if (!fallbackProvider) return false;
+	if (process.env.NODE_ENV === "production") return false;
+	if (primaryConfigured && process.env.ALLOW_DEMO_FALLBACK !== "true") {
+		return fallbackProvider.constructor?.name !== "DemoProvider";
+	}
+	return true;
 }
 
 class AIOrchestrator {
@@ -72,11 +81,14 @@ class AIOrchestrator {
 			};
 		}
 
+		const primaryConfigured = Boolean(this.primaryProvider?.isConfigured?.());
 		let result;
-		if (this.primaryProvider?.isConfigured?.()) {
+		let primaryError = null;
+		if (primaryConfigured) {
 			try {
 				result = await this.primaryProvider.runAgentLoop({
 					prompt: prepared.prompt,
+					structuredPrompt: prepared.structuredPrompt,
 					sessionId: prepared.sessionId,
 					maxIterations: 4,
 					executeTool: (name, args, ctx) =>
@@ -88,14 +100,15 @@ class AIOrchestrator {
 					metadata: prepared.metadata,
 				});
 			} catch (error) {
-				console.error(
-					"Primary agent loop failed; falling back to DemoProvider:",
-					error.message,
-				);
+				primaryError = error;
+				console.error("Primary agent loop failed:", error.message);
 			}
 		}
 
-		if (!result && this.fallbackProvider) {
+		if (
+			(!result || !String(result.text || "").trim()) &&
+			canUseFallbackProvider(this.fallbackProvider, primaryConfigured)
+		) {
 			result = await this.fallbackProvider.runAgentLoop({
 				prompt: prepared.prompt,
 				sessionId: prepared.sessionId,
@@ -105,15 +118,20 @@ class AIOrchestrator {
 						userId: request.userId || null,
 						projectRoot: prepared.projectRoot,
 					}),
-				metadata: prepared.metadata,
+				metadata: {
+					...prepared.metadata,
+					preExecutedTools: result?.tools || [],
+				},
 			});
 		}
 
-		if (!result || (!result.text && !(result.tools || []).length)) {
-			throw Object.assign(
-				new Error("All AI providers failed to generate a response. Please retry shortly."),
-				{ statusCode: 503 },
-			);
+		if (!result || (!String(result.text || "").trim() && !(result.tools || []).length)) {
+			const msg = primaryError?.message
+				? `All AI providers failed: ${primaryError.message}`
+				: process.env.NODE_ENV === "production" && !primaryConfigured
+					? "AI service is not configured in production."
+					: "All AI providers failed to generate a response. Please retry shortly.";
+			throw Object.assign(new Error(msg), { statusCode: 503 });
 		}
 
 		const finalCitations = mergeToolCitations(
@@ -149,7 +167,7 @@ class AIOrchestrator {
 		const startedAt = Date.now();
 		let fullText = "";
 		let model = "demo";
-		let streamed = false;
+		let streamedText = false;
 		const executedTools = [];
 		const signal = request.signal;
 
@@ -233,10 +251,13 @@ class AIOrchestrator {
 			};
 		}
 
-		if (this.primaryProvider?.isConfigured?.()) {
+		const primaryConfigured = Boolean(this.primaryProvider?.isConfigured?.());
+		let primaryError = null;
+		if (primaryConfigured) {
 			try {
 				for await (const event of this.primaryProvider.streamAgentLoop({
 					prompt: prepared.prompt,
+					structuredPrompt: prepared.structuredPrompt,
 					sessionId: prepared.sessionId,
 					maxIterations: 4,
 					executeTool: (name, args, ctx) =>
@@ -249,7 +270,6 @@ class AIOrchestrator {
 				})) {
 					if (signal?.aborted) return;
 					if (event.type === "tool") {
-						streamed = true;
 						executedTools.push(event);
 						yield event;
 						if (event.tool === "searchWeb") {
@@ -294,7 +314,7 @@ class AIOrchestrator {
 							}
 						}
 					} else if (event.type === "chunk" || event.type === "token") {
-						streamed = true;
+						streamedText = true;
 						model = event.model;
 						fullText += event.text;
 						yield event;
@@ -302,14 +322,16 @@ class AIOrchestrator {
 				}
 			} catch (error) {
 				if (signal?.aborted) return;
-				console.error(
-					"Primary streamAgentLoop failed; falling back to DemoProvider:",
-					error.message,
-				);
+				primaryError = error;
+				console.error("Primary streamAgentLoop failed:", error.message);
 			}
 		}
 
-		if (!streamed && !signal?.aborted && this.fallbackProvider) {
+		if (
+			(!streamedText || !fullText.trim()) &&
+			!signal?.aborted &&
+			canUseFallbackProvider(this.fallbackProvider, primaryConfigured)
+		) {
 			for await (const event of this.fallbackProvider.streamAgentLoop({
 				prompt: prepared.prompt,
 				sessionId: prepared.sessionId,
@@ -319,7 +341,10 @@ class AIOrchestrator {
 						userId: request.userId || null,
 						projectRoot: prepared.projectRoot,
 					}),
-				metadata: prepared.metadata,
+				metadata: {
+					...prepared.metadata,
+					preExecutedTools: executedTools,
+				},
 				signal,
 			})) {
 				if (signal?.aborted) return;
@@ -336,11 +361,13 @@ class AIOrchestrator {
 
 		if (signal?.aborted) return;
 
-		if (!fullText && !executedTools.length) {
-			throw Object.assign(
-				new Error("All AI providers failed to generate a response. Please retry shortly."),
-				{ statusCode: 503 },
-			);
+		if (!fullText.trim()) {
+			const msg = primaryError?.message
+				? `All AI providers failed: ${primaryError.message}`
+				: process.env.NODE_ENV === "production" && !primaryConfigured
+					? "AI service is not configured in production."
+					: "All AI providers failed to generate a response. Please retry shortly.";
+			throw Object.assign(new Error(msg), { statusCode: 503 });
 		}
 
 		this.recordExchange(prepared, fullText, executedTools);
@@ -416,6 +443,7 @@ class AIOrchestrator {
 			context,
 			webSearchDecision,
 			prompt: buildPrompt({ message, context }),
+			structuredPrompt: buildStructuredPrompt({ message, context }),
 			metadata: {
 				mode,
 				agent: agentRoute.agent,
@@ -444,12 +472,6 @@ class AIOrchestrator {
 			tools,
 			citations: prepared.metadata.webSearch?.citations || [],
 		});
-		recordProductivityMemory(
-			prepared.sessionId,
-			prepared.message,
-			prepared.mode,
-			tools,
-		);
 	}
 }
 
@@ -518,36 +540,6 @@ function sanitizeList(items, limit) {
 				]),
 		);
 	});
-}
-
-function recordProductivityMemory(sessionId, message, mode, tools = []) {
-	const lower = message.toLowerCase();
-	const priorityKeywords = [
-		"focus",
-		"priority",
-		"deadline",
-		"urgent",
-		"schedule",
-		"routine",
-		"habit",
-		"goal",
-	].filter((keyword) => lower.includes(keyword));
-
-	if (
-		priorityKeywords.length > 0 ||
-		tools.length > 0 ||
-		mode === "planner" ||
-		mode === "tasks"
-	) {
-		addMemory(sessionId, {
-			type: "productivity-preference",
-			summary:
-				tools.length > 0
-					? `Executed ${tools.map((t) => t.tool || t.name).join(", ")} based on user prompt.`
-					: `User engaged on ${priorityKeywords.join(", ") || mode} planning.`,
-			keywords: priorityKeywords,
-		});
-	}
 }
 
 module.exports = {

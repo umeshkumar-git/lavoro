@@ -3,55 +3,17 @@ const { orderTasksByPriorityAndDueDate } = require("../ai/planner");
 
 const MAX_HISTORY_MESSAGES = 24;
 
-const DEFAULT_TASKS = [
-	{
-		id: "task-demo-1",
-		title: "Review daily schedule and prioritize urgent emails",
-		priority: "high",
-		status: "in-progress",
-		due: "today",
-		category: "planning",
-	},
-	{
-		id: "task-demo-2",
-		title: "Prepare briefing notes for client review call",
-		priority: "high",
-		status: "queued",
-		due: "today",
-		category: "meetings",
-	},
-	{
-		id: "task-demo-3",
-		title: "Review team productivity metrics and project deliverables",
-		priority: "medium",
-		status: "queued",
-		due: "tomorrow",
-		category: "review",
-	},
-];
+const DEFAULT_TASKS = [];
 
-const DEFAULT_REMINDERS = [
-	{
-		id: "reminder-demo-1",
-		title: "Team Standup at 09:00 AM",
-		when: "today 09:00",
-		done: false,
-	},
-	{
-		id: "reminder-demo-2",
-		title: "Review end-of-day productivity summary",
-		when: "today 18:00",
-		done: false,
-	},
-];
+const DEFAULT_REMINDERS = [];
 
 const DEFAULT_PROFILE = {
-	name: "Umesh Kumar",
-	role: "Professional",
-	timezone: "Asia/Kolkata",
-	workingHours: "09:00 - 18:00",
-	goal: "Execute daily priorities efficiently and maintain focus",
-	focusAreas: ["Deep Work", "Project Delivery", "Communication"],
+	name: "",
+	role: "",
+	timezone: "UTC",
+	workingHours: "",
+	goal: "",
+	focusAreas: [],
 	preferredSummaryStyle: "concise",
 };
 
@@ -65,8 +27,8 @@ function createInMemorySession() {
 		profile: { ...DEFAULT_PROFILE },
 		conversations: [],
 		projects: [],
-		tasks: DEFAULT_TASKS.map((task) => ({ ...task })),
-		reminders: DEFAULT_REMINDERS.map((reminder) => ({ ...reminder })),
+		tasks: [],
+		reminders: [],
 		plans: [],
 		memories: [],
 		createdAt: new Date().toISOString(),
@@ -79,44 +41,11 @@ function ensureDbSession(db, sessionId) {
 	if (row) return row;
 
 	const now = new Date().toISOString();
-	const initTx = db.transaction(() => {
-		db.prepare(`
-			INSERT INTO sessions (id, profile_json, created_at, updated_at)
-			VALUES (?, ?, ?, ?)
-		`).run(sessionId, JSON.stringify(DEFAULT_PROFILE), now, now);
+	db.prepare(`
+		INSERT INTO sessions (id, profile_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?)
+	`).run(sessionId, JSON.stringify(DEFAULT_PROFILE), now, now);
 
-		const insertTask = db.prepare(`
-			INSERT OR IGNORE INTO tasks (id, session_id, title, priority, status, due, category, created_at)
-			VALUES (@id, @sessionId, @title, @priority, @status, @due, @category, @createdAt)
-		`);
-		for (let i = 0; i < DEFAULT_TASKS.length; i++) {
-			const task = DEFAULT_TASKS[i];
-			insertTask.run({
-				...task,
-				id: sessionId === "default" ? task.id : `${sessionId}-${task.id}`,
-				sessionId,
-				createdAt: new Date(Date.now() - (DEFAULT_TASKS.length - i) * 1000).toISOString(),
-			});
-		}
-
-		const insertReminder = db.prepare(`
-			INSERT OR IGNORE INTO reminders (id, session_id, title, when_time, done, created_at)
-			VALUES (@id, @sessionId, @title, @whenTime, @done, @createdAt)
-		`);
-		for (let i = 0; i < DEFAULT_REMINDERS.length; i++) {
-			const rem = DEFAULT_REMINDERS[i];
-			insertReminder.run({
-				id: sessionId === "default" ? rem.id : `${sessionId}-${rem.id}`,
-				sessionId,
-				title: rem.title,
-				whenTime: rem.when,
-				done: rem.done ? 1 : 0,
-				createdAt: new Date(Date.now() - (DEFAULT_REMINDERS.length - i) * 1000).toISOString(),
-			});
-		}
-	});
-
-	initTx();
 	return db.prepare("SELECT * FROM sessions WHERE id = ?").get(sessionId);
 }
 
