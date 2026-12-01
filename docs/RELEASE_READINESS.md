@@ -71,10 +71,13 @@ All checks below executed cleanly **after** the final security and integration f
 
 ---
 
-## 6. GitHub Push Status
+## 6. GitHub Push & Release Status
 
-- **Status:** **NOT PUSHED** (awaiting explicit authorization).
-- **Version Strategy:** Current `package.json` version is `1.0.0`, no Git tags exist yet, and legacy notes drafted `v1.1.0`. Recommend confirming `v1.1.0` (or `v2.0.0` given major Research + Web Search + RAG/Memory capabilities) before tagging.
+- **Status:** **PUSHED & TAGGED (`v1.1.0`)**
+- **Pushed Branch:** `origin/main` updated from `ad0d21062a0e07d0f489de441064743480aac17c` $\to$ **`92f80a4e3e651a24eff2ad2ccbab073073edf9bf`** (`10` commits fast-forward push).
+- **Annotated Tag:** **`v1.1.0`** (tag object `f2ba135c62a98467c2866e2ce872f73c5347ee10` $\to$ commit **`92f80a4e3e651a24eff2ad2ccbab073073edf9bf`**).
+- **Remote Verification (`git ls-remote origin`):** Confirmed both `refs/heads/main` and `refs/tags/v1.1.0^{}` resolve to `92f80a4e3e651a24eff2ad2ccbab073073edf9bf`.
+- **GitHub Releases UI:** `gh` CLI is not installed (`gh not found`), so the GitHub Release notes entry was not created via API/CLI; annotated tag page is live at `https://github.com/umeshkumar-git/lavoro/releases/tag/v1.1.0` and ready for publishing release notes in GitHub UI (`https://github.com/umeshkumar-git/lavoro/releases/new?tag=v1.1.0`).
 
 ---
 
@@ -95,6 +98,6 @@ All checks below executed cleanly **after** the final security and integration f
 
 ## 9. Exact Next Actions
 
-1. **Confirm Version Tag:** Approve tagging scheme (`v1.1.0` vs `v2.0.0`, plus whether to bump `package.json` `version`).
-2. **Authorize GitHub Push & Tagging:** Authorize pushing `main` (10 local commits ahead of `origin/main`) and pushing the release tag.
-3. **Confirm Production Secret Config & Deploy:** Confirm `JWT_SECRET`, `GEMINI_API_KEY`, and any live search key (`TAVILY_API_KEY` / `BRAVE_SEARCH_API_KEY`) on Render / target host, deploy, and authorize Step 7 live production smoke testing (`https://lavoro.umeshshah.in`).
+1. **Publish GitHub Release Page (Optional UI Step):** Open `https://github.com/umeshkumar-git/lavoro/releases/new?tag=v1.1.0` (or push this post-release `RELEASE_READINESS.md` doc update commit if desired) to attach the release summary UI entry.
+2. **Authorize Production Deployment & Environment Config:** Confirm `JWT_SECRET`, active/billed `GEMINI_API_KEY`, and any live search key (`TAVILY_API_KEY` / `BRAVE_SEARCH_API_KEY`) on Render / target host (`v1.1.0` deploy).
+3. **Authorize Step 7 Smoke Tests:** After production deployment completes, approve live verification against `https://lavoro.umeshshah.in`.
