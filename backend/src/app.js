@@ -136,6 +136,7 @@ app.use(
 		allowedHeaders: ["Content-Type", "X-Session-Id", "Authorization"],
 	}),
 );
+app.use("/api/rag/upload", express.json({ limit: "8mb" }));
 app.use(express.json({ limit: "1mb" }));
 
 if (!process.env.BENCHMARK_MODE) {

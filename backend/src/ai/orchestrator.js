@@ -4,6 +4,7 @@ const { executeTool } = require("./tools");
 const { routeIntent } = require("./agents/intentRouter");
 const { synthesizeResponse } = require("./agents/responseSynthesizer");
 const { addMemory, appendMessage } = require("../data/store");
+const { queryDocuments, formatDocumentCitations } = require("../services/ragService");
 const {
 	searchService,
 	generateSearchQueries,
@@ -60,6 +61,7 @@ class AIOrchestrator {
 					executeTool: (name, args, ctx) =>
 						executeTool(name, args, {
 							...ctx,
+							userId: request.userId || null,
 							projectRoot: prepared.projectRoot,
 						}),
 					metadata: prepared.metadata,
@@ -97,6 +99,7 @@ class AIOrchestrator {
 			latencyMs: Date.now() - startedAt,
 			extra: {
 				searchQueries: prepared.metadata.webSearch?.queries || [],
+				documentCitations: prepared.metadata.documentCitations || [],
 			},
 		});
 	}
@@ -197,6 +200,7 @@ class AIOrchestrator {
 					executeTool: (name, args, ctx) =>
 						executeTool(name, args, {
 							...ctx,
+							userId: request.userId || null,
 							projectRoot: prepared.projectRoot,
 						}),
 					signal,
@@ -256,6 +260,7 @@ class AIOrchestrator {
 			model,
 			tools: executedTools,
 			citations: prepared.metadata.webSearch?.citations || [],
+			documentCitations: prepared.metadata.documentCitations || [],
 			searchQueries: prepared.metadata.webSearch?.queries || [],
 			latencyMs: Date.now() - startedAt,
 		};
@@ -285,8 +290,20 @@ class AIOrchestrator {
 			});
 		}
 
+		let ragDocs = [];
+		let documentCitations = [];
+		if (agentRoute.agent === "knowledge" || mode === "knowledge") {
+			ragDocs = await queryDocuments(message, 4, {
+				sessionId: request.sessionId,
+				userId: request.userId || null,
+			});
+			documentCitations = formatDocumentCitations(ragDocs);
+		}
+
 		const context = buildAssistantContext({
 			sessionId: request.sessionId,
+			userId: request.userId || null,
+			conversationId: request.conversationId || null,
 			mode,
 			projectStructure,
 			attachments,
@@ -294,6 +311,7 @@ class AIOrchestrator {
 				request.assistantContext,
 			),
 			webSearch,
+			ragDocs,
 		});
 
 		return {
@@ -314,6 +332,7 @@ class AIOrchestrator {
 				conversationId: request.conversationId || null,
 				context,
 				webSearch,
+				documentCitations,
 			},
 		};
 	}

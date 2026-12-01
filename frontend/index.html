@@ -1288,6 +1288,21 @@
 									</p>
 								</div>
 								<div class="pane-actions">
+									<label
+										class="btn-secondary"
+										for="docUploadFileInput"
+										aria-label="Upload PDF, DOCX, TXT, or Markdown document"
+										tabindex="0"
+									>
+										<span>Upload PDF / DOCX / TXT / MD</span>
+									</label>
+									<input
+										type="file"
+										id="docUploadFileInput"
+										accept=".pdf,.docx,.txt,.md,.markdown"
+										hidden
+										aria-label="Choose document file to upload"
+									/>
 									<button
 										class="btn-primary"
 										type="button"
@@ -1354,9 +1369,45 @@
 							<!-- RECENT MEMORY / INDEXED DOCUMENTS -->
 							<div class="knowledge-recent-section">
 								<h3 class="section-heading-sub">
-									Indexed Knowledge & Memory
+									Indexed Documents &amp; References
 								</h3>
 								<div id="knowledgeDocumentsList" class="docs-grid">
+									<!-- Populated by JS -->
+								</div>
+							</div>
+
+							<!-- USER-APPROVED PERSISTENT MEMORY -->
+							<div class="knowledge-recent-section memory-section">
+								<h3 class="section-heading-sub">
+									Persistent Memory (User-Approved)
+								</h3>
+								<form id="addMemoryForm" class="memory-add-form" autocomplete="off">
+									<label class="sr-only" for="memoryCategorySelect"
+										>Memory category</label
+									>
+									<select
+										id="memoryCategorySelect"
+										aria-label="Memory category"
+									>
+										<option value="preference">Preference</option>
+										<option value="project">Project</option>
+										<option value="fact">Fact</option>
+									</select>
+									<label class="sr-only" for="memoryContentInput"
+										>Memory note</label
+									>
+									<input
+										type="text"
+										id="memoryContentInput"
+										placeholder="Save a persistent preference or project rule (e.g. Prefer concise TypeScript examples)..."
+										aria-label="Persistent memory content"
+										required
+									/>
+									<button class="btn-secondary" type="submit" id="saveMemoryBtn">
+										Save Memory
+									</button>
+								</form>
+								<div id="memoriesListContainer" class="memories-list">
 									<!-- Populated by JS -->
 								</div>
 							</div>

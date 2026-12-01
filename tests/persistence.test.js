@@ -88,6 +88,8 @@ test("database initialization creates all required tables and migration records"
 		"jobs",
 		"conversations",
 		"research_reports",
+		"user_memories",
+		"conversation_summaries",
 	];
 
 	for (const table of expectedTables) {
@@ -95,7 +97,7 @@ test("database initialization creates all required tables and migration records"
 	}
 
 	const migrations = db.prepare("SELECT name FROM _migrations").all();
-	assert.equal(migrations.length, 7, "all 7 migrations should be recorded as applied");
+	assert.equal(migrations.length, 8, "all 8 migrations should be recorded as applied");
 });
 
 test("users are persisted to SQLite with bcrypt password hashing", async () => {

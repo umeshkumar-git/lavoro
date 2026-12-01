@@ -102,13 +102,21 @@ function chunkDocument(doc, options = {}) {
 	);
 
 	const rawChunks = chunkText(content, chunkSize, overlap);
+	const mergedMeta = {
+		...(doc.metadata || {}),
+		...(doc.title ? { title: doc.title } : {}),
+		...(doc.tags ? { tags: doc.tags } : {}),
+		...(doc.fileType ? { fileType: doc.fileType } : {}),
+		...(doc.filename ? { filename: doc.filename } : {}),
+	};
+
 	if (rawChunks.length <= 1) {
 		return [
 			{
 				id: baseId,
 				content,
 				metadata: {
-					...(doc.metadata || {}),
+					...mergedMeta,
 					chunkIndex: 0,
 					totalChunks: 1,
 					parentDocId: baseId,
@@ -121,7 +129,7 @@ function chunkDocument(doc, options = {}) {
 		id: `${baseId}#chunk-${idx}`,
 		content: chunkContent,
 		metadata: {
-			...(doc.metadata || {}),
+			...mergedMeta,
 			parentDocId: baseId,
 			chunkIndex: idx,
 			totalChunks: rawChunks.length,
@@ -228,7 +236,9 @@ function cosineSimilarity(left, right) {
  * @param {Array<Object>} documents
  * @returns {Promise<Array<Object>>}
  */
-async function indexDocuments(documents = []) {
+async function indexDocuments(documents = [], ownership = {}) {
+	const sessionId = ownership.sessionId || null;
+	const userId = ownership.userId || null;
 	const allChunks = [];
 
 	for (const doc of documents) {
@@ -237,6 +247,8 @@ async function indexDocuments(documents = []) {
 			const embedding = await generateEmbedding(chunk.content);
 			allChunks.push({
 				...chunk,
+				sessionId,
+				userId,
 				embedding,
 			});
 		}
@@ -245,8 +257,8 @@ async function indexDocuments(documents = []) {
 	const db = getDb();
 	if (db) {
 		const insertDoc = db.prepare(`
-			INSERT OR REPLACE INTO rag_documents (id, content, metadata_json, embedding_json, created_at)
-			VALUES (@id, @content, @metadataJson, @embeddingJson, @createdAt)
+			INSERT OR REPLACE INTO rag_documents (id, content, metadata_json, embedding_json, created_at, session_id, user_id)
+			VALUES (@id, @content, @metadataJson, @embeddingJson, @createdAt, @sessionId, @userId)
 		`);
 
 		const tx = db.transaction(() => {
@@ -257,6 +269,8 @@ async function indexDocuments(documents = []) {
 					metadataJson: JSON.stringify(item.metadata || {}),
 					embeddingJson: JSON.stringify(item.embedding),
 					createdAt: new Date().toISOString(),
+					sessionId: item.sessionId,
+					userId: item.userId,
 				});
 			}
 		});
@@ -264,6 +278,7 @@ async function indexDocuments(documents = []) {
 		tx();
 		return allChunks.map((doc) => ({
 			id: doc.id,
+			parentDocId: doc.metadata?.parentDocId || doc.id,
 			score: 1,
 			metadata: doc.metadata,
 		}));
@@ -272,18 +287,28 @@ async function indexDocuments(documents = []) {
 	memoryDocuments.push(...allChunks);
 	return allChunks.map((doc) => ({
 		id: doc.id,
+		parentDocId: doc.metadata?.parentDocId || doc.id,
 		score: 1,
 		metadata: doc.metadata,
 	}));
 }
 
+function matchesOwnership(rowSessionId, rowUserId, ownership = {}) {
+	const { sessionId, userId } = ownership;
+	if (!sessionId && !userId) return true;
+	if (sessionId && rowSessionId === sessionId) return true;
+	if (userId && rowUserId === userId) return true;
+	return false;
+}
+
 /**
- * Queries the knowledge base using vector cosine similarity.
+ * Queries the knowledge base using vector cosine similarity with strict tenant isolation.
  * @param {string} query
  * @param {number} [limit=5]
+ * @param {Object} [ownership]
  * @returns {Promise<Array<Object>>}
  */
-async function queryDocuments(query, limit = 5) {
+async function queryDocuments(query, limit = 5, ownership = {}) {
 	const normalizedQuery = String(query || "").trim();
 	if (!normalizedQuery) {
 		return [];
@@ -291,34 +316,171 @@ async function queryDocuments(query, limit = 5) {
 
 	const queryEmbedding = await generateEmbedding(normalizedQuery);
 	const db = getDb();
+	const { sessionId = null, userId = null } = ownership || {};
 
 	let candidates;
 	if (db) {
-		const rows = db
-			.prepare(
-				"SELECT id, content, metadata_json, embedding_json FROM rag_documents",
-			)
-			.all();
+		let rows;
+		if (sessionId && userId) {
+			rows = db
+				.prepare(
+					"SELECT id, content, metadata_json, embedding_json, session_id, user_id FROM rag_documents WHERE session_id = ? OR user_id = ?",
+				)
+				.all(sessionId, userId);
+		} else if (sessionId) {
+			rows = db
+				.prepare(
+					"SELECT id, content, metadata_json, embedding_json, session_id, user_id FROM rag_documents WHERE session_id = ?",
+				)
+				.all(sessionId);
+		} else {
+			rows = db
+				.prepare(
+					"SELECT id, content, metadata_json, embedding_json, session_id, user_id FROM rag_documents",
+				)
+				.all();
+		}
 
 		candidates = rows.map((row) => ({
 			id: row.id,
 			content: row.content,
 			metadata: JSON.parse(row.metadata_json || "{}"),
 			embedding: JSON.parse(row.embedding_json),
+			sessionId: row.session_id || null,
+			userId: row.user_id || null,
 		}));
 	} else {
-		candidates = memoryDocuments;
+		candidates = memoryDocuments.filter((item) =>
+			matchesOwnership(item.sessionId, item.userId, ownership),
+		);
 	}
 
 	return candidates
 		.map((item) => ({
 			id: item.id,
+			parentDocId: item.metadata?.parentDocId || item.id,
 			content: item.content,
 			metadata: item.metadata,
 			score: Number(cosineSimilarity(queryEmbedding, item.embedding).toFixed(4)),
 		}))
 		.sort((left, right) => right.score - left.score)
 		.slice(0, limit);
+}
+
+function listDocuments(ownership = {}) {
+	const { sessionId = null, userId = null } = ownership || {};
+	const db = getDb();
+	let rows;
+
+	if (db) {
+		if (sessionId && userId) {
+			rows = db
+				.prepare(
+					"SELECT id, content, metadata_json, created_at, session_id, user_id FROM rag_documents WHERE session_id = ? OR user_id = ? ORDER BY created_at DESC",
+				)
+				.all(sessionId, userId);
+		} else if (sessionId) {
+			rows = db
+				.prepare(
+					"SELECT id, content, metadata_json, created_at, session_id, user_id FROM rag_documents WHERE session_id = ? ORDER BY created_at DESC",
+				)
+				.all(sessionId);
+		} else {
+			rows = db
+				.prepare(
+					"SELECT id, content, metadata_json, created_at, session_id, user_id FROM rag_documents ORDER BY created_at DESC",
+				)
+				.all();
+		}
+		rows = rows.map((r) => ({
+			id: r.id,
+			content: r.content,
+			metadata: JSON.parse(r.metadata_json || "{}"),
+			createdAt: r.created_at,
+		}));
+	} else {
+		rows = memoryDocuments
+			.filter((item) => matchesOwnership(item.sessionId, item.userId, ownership))
+			.map((item) => ({
+				id: item.id,
+				content: item.content,
+				metadata: item.metadata || {},
+				createdAt: item.createdAt || new Date().toISOString(),
+			}));
+	}
+
+	const grouped = new Map();
+	for (const r of rows) {
+		const parentId = r.metadata?.parentDocId || r.id.split("#chunk-")[0];
+		if (!grouped.has(parentId)) {
+			grouped.set(parentId, {
+				id: parentId,
+				title: r.metadata?.title || r.metadata?.filename || "Untitled Note",
+				tags: r.metadata?.tags || "",
+				fileType: r.metadata?.fileType || "text",
+				chunkCount: Number(r.metadata?.totalChunks || 1),
+				preview: String(r.content || "").slice(0, 180),
+				createdAt: r.createdAt,
+			});
+		}
+	}
+	return Array.from(grouped.values());
+}
+
+function deleteDocument(docId, ownership = {}) {
+	const { sessionId = null, userId = null } = ownership || {};
+	const db = getDb();
+
+	if (db) {
+		const existingRows = db
+			.prepare(
+				"SELECT id, session_id, user_id FROM rag_documents WHERE id = ? OR id LIKE ?",
+			)
+			.all(docId, `${docId}#chunk-%`);
+
+		if (!existingRows.length) {
+			throw Object.assign(new Error("Document not found."), { statusCode: 404 });
+		}
+
+		const authorized = existingRows.every((r) =>
+			matchesOwnership(r.session_id, r.user_id, { sessionId, userId }),
+		);
+		if (!authorized) {
+			throw Object.assign(new Error("Access denied to document."), { statusCode: 403 });
+		}
+
+		const info = db
+			.prepare("DELETE FROM rag_documents WHERE id = ? OR id LIKE ?")
+			.run(docId, `${docId}#chunk-%`);
+		return info.changes > 0;
+	}
+
+	const matching = memoryDocuments.filter(
+		(d) => (d.metadata?.parentDocId || d.id.split("#chunk-")[0]) === docId,
+	);
+	if (!matching.length) {
+		throw Object.assign(new Error("Document not found."), { statusCode: 404 });
+	}
+	if (!matching.every((d) => matchesOwnership(d.sessionId, d.userId, ownership))) {
+		throw Object.assign(new Error("Access denied to document."), { statusCode: 403 });
+	}
+	for (let i = memoryDocuments.length - 1; i >= 0; i--) {
+		const pid =
+			memoryDocuments[i].metadata?.parentDocId || memoryDocuments[i].id.split("#chunk-")[0];
+		if (pid === docId) memoryDocuments.splice(i, 1);
+	}
+	return true;
+}
+
+function formatDocumentCitations(results = []) {
+	return (results || []).map((r, idx) => ({
+		index: idx + 1,
+		docId: r.parentDocId || r.id,
+		title: r.metadata?.title || r.metadata?.filename || "Knowledge Document",
+		chunkIndex: r.metadata?.chunkIndex ?? 0,
+		score: r.score,
+		excerpt: String(r.content || "").slice(0, 280),
+	}));
 }
 
 function clearDocuments() {
@@ -334,8 +496,11 @@ module.exports = {
 	chunkText,
 	clearDocuments,
 	cosineSimilarity,
+	deleteDocument,
+	formatDocumentCitations,
 	generateEmbedding,
 	indexDocuments,
+	listDocuments,
 	memoryDocuments,
 	queryDocuments,
 };

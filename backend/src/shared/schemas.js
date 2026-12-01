@@ -181,6 +181,34 @@ const researchContinueSchema = z.object({
 		.max(500, "Follow-up query must be under 500 characters."),
 });
 
+const memoryCreateSchema = z.object({
+	category: z.enum(["preference", "project", "fact"]).default("preference"),
+	content: z
+		.string({ required_error: "Memory content is required." })
+		.trim()
+		.min(1, "Memory content cannot be empty.")
+		.max(500, "Memory must be under 500 characters."),
+	approved: z.boolean().default(true),
+});
+
+const memoryUpdateSchema = z.object({
+	category: z.enum(["preference", "project", "fact"]).optional(),
+	content: z
+		.string()
+		.trim()
+		.min(1, "Memory content cannot be empty.")
+		.max(500, "Memory must be under 500 characters.")
+		.optional(),
+	approved: z.boolean().optional(),
+});
+
+const ragUploadSchema = z.object({
+	filename: z.string().trim().min(1, "Filename is required.").max(200),
+	contentBase64: z.string().min(1, "File content is required."),
+	title: z.string().trim().max(200).optional(),
+	tags: z.string().trim().max(200).optional(),
+});
+
 const dailySummarySchema = z.object({
 	tasks: z.array(z.any()).default([]),
 	notes: z.array(z.string()).default([]),
@@ -200,6 +228,9 @@ module.exports = {
 	webSearchQuerySchema,
 	researchCreateSchema,
 	researchContinueSchema,
+	memoryCreateSchema,
+	memoryUpdateSchema,
+	ragUploadSchema,
 	conversationCreateSchema,
 	conversationUpdateSchema,
 	dailySummarySchema,

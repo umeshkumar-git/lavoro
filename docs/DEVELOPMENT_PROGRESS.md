@@ -234,8 +234,37 @@ This document tracks phase-by-phase implementation progress, code reviews, autom
 | **Typecheck & Build** | `npm run typecheck && npm run build` | - | Valid | 0 errors | **PASS** |
 | **Playwright E2E** | `npx playwright test` | 10 | 10 | 0 | **PASS** |
 
+---
+
+## Phase 6: Memory & Document Intelligence (Modules E & F — Completed on `feat/phase-6-memory-documents`)
+
+### Implemented Changes
+1. **Persistent Memory & Conversation Summaries Schema**
+   - Added [008_create_user_memories_and_summaries.sql](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/src/db/migrations/008_create_user_memories_and_summaries.sql) defining `user_memories` and `conversation_summaries` tables with indexes for fast user/session lookup.
+2. **User-Approved Memory & Token-Aware Context Service**
+   - Created [memoryService.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/src/services/memoryService.js) with strict ownership checks (`403`/`404`), `createMemory`, `listMemories`, `updateMemory` (approve/pause), `deleteMemory`, `buildConversationSummary`, `saveConversationSummary`, and `selectTokenAwareContext`.
+   - Mounted `/api/memories` REST endpoints in [memoryRoutes.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/src/routes/memoryRoutes.js) and [index.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/src/routes/index.js) with Zod schemas ([schemas.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/src/shared/schemas.js)).
+3. **Document Parser & Isolated Multi-Tenant RAG**
+   - Created pure-Node [documentParser.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/src/services/documentParser.js) supporting `.txt`, `.md`, `.markdown`, `.pdf` (`FlateDecode` `zlib.inflateSync` + literal extraction), and `.docx` (ZIP `word/document.xml` parsing) up to 5MB with filename sanitization.
+   - Updated [ragService.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/src/services/ragService.js), [ragRoutes.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/src/routes/ragRoutes.js), and [app.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/src/app.js) (`POST /api/rag/upload`, `GET /api/rag/documents`, `DELETE /api/rag/documents/:id`, `formatDocumentCitations`) enforcing `session_id`/`user_id` tenant isolation.
+4. **Layered Context Assembly & Knowledge UI**
+   - Wired `conversationSummary`, sliding `history`, approved `memories`, isolated `ragDocs`, and `[Doc N]` document citations across [context.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/src/ai/context.js), [prompts.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/src/ai/prompts.js), [tools.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/src/ai/tools.js), [orchestrator.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/src/ai/orchestrator.js), and [providers.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/src/ai/providers.js).
+   - Built accessible upload (`#docUploadFileInput`), document library cards with deletion, `[Doc N]` search citation badges, and `#addMemoryForm` / `#memoriesListContainer` controls in [index.html](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/frontend/index.html), [main.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/frontend/js/main.js), and [style.css](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/frontend/style.css).
+5. **Verification & Tests**
+   - Added unit and E2E suites in [persistence.test.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/tests/persistence.test.js), [memoryAndRag.test.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/tests/unit/memoryAndRag.test.js), and [knowledge.spec.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/tests/e2e/knowledge.spec.js) (including axe-core WCAG 2 AA verification).
+
+### Test Execution Results
+
+| Check | Command | Total | Passed | Failed | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **In-Process Tests** | `npm test` | 138 | 138 | 0 | **PASS** |
+| **Line Coverage** | `npm run test:coverage` | 9,220 lines | 7,636 (82.81%) | 0 | **PASS** |
+| **Linter** | `npm run lint` | - | 0 errors | 0 warnings | **PASS** |
+| **Typecheck & Build** | `npm run typecheck && npm run build` | - | Valid | 0 errors | **PASS** |
+| **Playwright E2E** | `npx playwright test` | 11 | 11 | 0 | **PASS** |
+
 ### Next Phase:
-- **Phase 6: Memory & Document Intelligence (Modules E & F)** (Persistent user-approved memories, conversation summaries & token-aware context selection, multi-tenant `rag_documents` ownership isolation, PDF/DOCX/TXT/MD file upload + text extraction + chunking + document deletion & citations).
+- **Phase 7: Advanced Productivity Intelligence (Module G)** (Conversational task status/completion/deletion tools, Eisenhower matrix quadrant view & priority grouping, contextual productivity suggestions & research-to-task linking, and daily briefing synchronization).
 
 
 

@@ -457,6 +457,16 @@ function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 	const email1 = emails[0]?.subject || "Q4 Goals Discussion";
 	const emailSender1 = emails[0]?.from || "manager@company.com";
 
+	if (mode === "knowledge" && ctx.ragDocs?.length > 0) {
+		const docLines = ctx.ragDocs
+			.map(
+				(d, idx) =>
+					`- **[Doc ${idx + 1}: ${d.metadata?.title || d.metadata?.filename || "Note"}]** (relevance ${Math.round((d.score || 0) * 100)}%): ${String(d.content || "").slice(0, 220)}`,
+			)
+			.join("\n");
+		return `### Document-Grounded Answer\n\nI retrieved **${ctx.ragDocs.length}** relevant section(s) from your isolated Knowledge Base:\n\n${docLines}\n\nLet me know if you want to explore a specific section further.`;
+	}
+
 	// Standard conversational responses by mode
 	const responses = {
 		assistant: `Hello ${firstName}! I am Lavoro, your AI personal daily assistant.\n\nI can help you:\n• Prepare your **Morning Briefing** with calendar and live weather context\n• Prioritize your **Tasks** using the Eisenhower matrix\n• Triage unread **Emails** and draft quick replies\n• Structure a realistic **Time-Blocked Day Plan**\n\nHow can I help you organize your workday right now?`,

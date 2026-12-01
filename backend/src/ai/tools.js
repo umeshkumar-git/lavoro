@@ -205,7 +205,10 @@ async function executeVerifiedTool(name, args = {}, context = {}) {
 
 		case "queryDocuments": {
 			const query = String(args.query || "").trim();
-			const results = await queryDocuments(query, Number(args.limit) || 5);
+			const results = await queryDocuments(query, Number(args.limit) || 5, {
+				sessionId,
+				userId: context.userId || null,
+			});
 			return {
 				success: true,
 				tool: name,

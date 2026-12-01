@@ -4,7 +4,7 @@
  * knowledge base RAG interactions, and global UI event bindings.
  */
 
-import { apiGet, apiPost } from "./api.js";
+import { apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
 import {
 	handleDemoLogin,
 	handleResetSession,
@@ -68,6 +68,7 @@ const appState = {
 	theme: localStorage.getItem("lavoro-theme") || "light",
 	health: { status: "healthy", model: "gemini-3-flash-preview" },
 	knowledgeDocs: [],
+	userMemories: [],
 	conversations: [],
 	dashboardMetrics: null,
 };
@@ -456,33 +457,187 @@ export function renderConversationsView() {
 	);
 }
 
+export async function loadKnowledgeData() {
+	try {
+		const [docsRes, memRes] = await Promise.allSettled([
+			apiGet("/api/rag/documents"),
+			apiGet("/api/memories"),
+		]);
+		if (docsRes.status === "fulfilled" && Array.isArray(docsRes.value.documents)) {
+			appState.knowledgeDocs = docsRes.value.documents;
+		}
+		if (memRes.status === "fulfilled" && Array.isArray(memRes.value.memories)) {
+			appState.userMemories = memRes.value.memories;
+		}
+	} catch {
+		/* ignore */
+	}
+}
+
 export function renderKnowledgeView() {
 	const docsGrid = document.getElementById("knowledgeDocumentsList");
-	if (!docsGrid) return;
-	if (!appState.knowledgeDocs.length) {
-		const btnEl = el("button", "btn-secondary", "Add your first note");
-		btnEl.onclick = () => openModal("docModal");
-		docsGrid.replaceChildren(
-			el("div", "empty-state-box", null, [
-				el("p", null, "Lavoro remembers your notes and project docs."),
-				btnEl,
-			]),
-		);
-		return;
+	if (docsGrid) {
+		if (!appState.knowledgeDocs.length) {
+			const btnEl = el("button", "btn-secondary", "Add your first note");
+			btnEl.onclick = () => openModal("docModal");
+			docsGrid.replaceChildren(
+				el("div", "empty-state-box", null, [
+					el("p", null, "Lavoro remembers your uploaded PDF, DOCX, TXT, and Markdown files."),
+					btnEl,
+				]),
+			);
+		} else {
+			docsGrid.replaceChildren(
+				...appState.knowledgeDocs.map((d) => {
+					const title = d.title || d.metadata?.title || "Knowledge Note";
+					const preview = d.preview || d.content || "";
+					const tagText = d.tags || d.metadata?.tags || d.fileType || "Indexed";
+					const chunkLabel = d.chunkCount ? ` · ${d.chunkCount} chunk(s)` : "";
+					const cardChildren = [
+						el("h4", null, title),
+						el("p", null, preview),
+						el("div", "doc-card-footer", null, [
+							el("span", "doc-card-meta", `${tagText}${chunkLabel}`),
+							d.id
+								? (() => {
+										const delBtn = el("button", "btn-danger btn-xs", "Delete");
+										delBtn.type = "button";
+										delBtn.setAttribute("aria-label", `Delete document ${title}`);
+										delBtn.onclick = async () => {
+											try {
+												await apiDelete(`/api/rag/documents/${encodeURIComponent(d.id)}`);
+												appState.knowledgeDocs = appState.knowledgeDocs.filter(
+													(item) => item.id !== d.id,
+												);
+												renderKnowledgeView();
+												showToast("Document deleted.");
+											} catch {
+												showToast("Could not delete document.");
+											}
+										};
+										return delBtn;
+									})()
+								: null,
+						]),
+					];
+					return el("div", "doc-summary-card", null, cardChildren);
+				}),
+			);
+		}
 	}
-	docsGrid.replaceChildren(
-		...appState.knowledgeDocs.map((d) =>
-			el("div", "doc-summary-card", null, [
-				el("h4", null, d.metadata?.title || "Knowledge Note"),
-				el("p", null, d.content || ""),
-				el(
-					"div",
-					null,
-					d.metadata?.tags ? `Tag: ${d.metadata.tags}` : "Indexed Context",
-				),
-			]),
-		),
-	);
+
+	const memContainer = document.getElementById("memoriesListContainer");
+	if (memContainer) {
+		if (!appState.userMemories.length) {
+			memContainer.replaceChildren(
+				el("p", "drawer-empty", "No persistent memories saved yet."),
+			);
+		} else {
+			memContainer.replaceChildren(
+				...appState.userMemories.map((mem) => {
+					const toggleBtn = el(
+						"button",
+						"btn-secondary btn-xs",
+						mem.approved ? "Active" : "Paused",
+					);
+					toggleBtn.type = "button";
+					toggleBtn.setAttribute("aria-pressed", String(Boolean(mem.approved)));
+					toggleBtn.setAttribute(
+						"aria-label",
+						`${mem.approved ? "Active — pause" : "Paused — approve"} memory ${mem.content}`,
+					);
+					toggleBtn.onclick = async () => {
+						try {
+							const res = await apiPatch(`/api/memories/${encodeURIComponent(mem.id)}`, {
+								approved: !mem.approved,
+							});
+							if (res.memory) {
+								mem.approved = res.memory.approved;
+								renderKnowledgeView();
+							}
+						} catch {
+							showToast("Failed to update memory status.");
+						}
+					};
+
+					const delBtn = el("button", "btn-danger btn-xs", "Delete");
+					delBtn.type = "button";
+					delBtn.setAttribute("aria-label", `Delete memory ${mem.content}`);
+					delBtn.onclick = async () => {
+						try {
+							await apiDelete(`/api/memories/${encodeURIComponent(mem.id)}`);
+							appState.userMemories = appState.userMemories.filter((m) => m.id !== mem.id);
+							renderKnowledgeView();
+							showToast("Memory deleted.");
+						} catch {
+							showToast("Failed to delete memory.");
+						}
+					};
+
+					return el("div", "memory-row-card", null, [
+						el("div", "memory-row-info", null, [
+							el("span", "quality-badge", mem.category || "preference"),
+							el("span", "memory-row-text", mem.content),
+						]),
+						el("div", "memory-row-actions", null, [toggleBtn, delBtn]),
+					]);
+				}),
+			);
+		}
+	}
+}
+
+export async function handleDocumentFileUpload(e) {
+	const file = e.target?.files?.[0];
+	if (!file) return;
+
+	try {
+		const buffer = await file.arrayBuffer();
+		const bytes = new Uint8Array(buffer);
+		let binary = "";
+		for (let i = 0; i < bytes.length; i++) {
+			binary += String.fromCharCode(bytes[i]);
+		}
+		const contentBase64 = btoa(binary);
+
+		const res = await apiPost("/api/rag/upload", {
+			filename: file.name,
+			contentBase64,
+		});
+		if (res.document) {
+			appState.knowledgeDocs.unshift(res.document);
+			renderKnowledgeView();
+			showToast(`Indexed "${res.document.title}" (${res.document.chunkCount} chunks).`);
+		}
+	} catch {
+		showToast("Could not upload document. Supported formats: PDF, DOCX, TXT, MD (<= 5MB).");
+	} finally {
+		if (e.target) e.target.value = "";
+	}
+}
+
+export async function handleAddMemory(e) {
+	e.preventDefault();
+	const contentEl = document.getElementById("memoryContentInput");
+	const categoryEl = document.getElementById("memoryCategorySelect");
+	const content = contentEl?.value?.trim();
+	if (!content) return;
+
+	try {
+		const res = await apiPost("/api/memories", {
+			category: categoryEl?.value || "preference",
+			content,
+			approved: true,
+		});
+		if (res.memory) {
+			appState.userMemories.unshift(res.memory);
+			if (contentEl) contentEl.value = "";
+			renderKnowledgeView();
+			showToast("Persistent memory saved.");
+		}
+	} catch {
+		showToast("Could not save memory.");
+	}
 }
 
 export async function handleAddDocument(e) {
@@ -499,22 +654,24 @@ export async function handleAddDocument(e) {
 	if (!content) return;
 
 	try {
-		await apiPost("/api/rag/index", {
+		const res = await apiPost("/api/rag/index", {
 			documents: [
 				{
+					id: `doc-${Date.now()}`,
 					title: title || "Untitled Note",
 					content,
 					tags: tagsInput?.value?.trim(),
 				},
 			],
 		});
-		appState.knowledgeDocs.unshift({
-			content,
-			metadata: {
+		await loadKnowledgeData();
+		if (res && !appState.knowledgeDocs.length) {
+			appState.knowledgeDocs.unshift({
 				title: title || "Untitled Note",
+				preview: content.slice(0, 180),
 				tags: tagsInput?.value?.trim(),
-			},
-		});
+			});
+		}
 		if (titleInput) titleInput.value = "";
 		if (contentInput) contentInput.value = "";
 		if (tagsInput) tagsInput.value = "";
@@ -545,9 +702,13 @@ export async function handleKnowledgeSearch(e) {
 			return;
 		}
 		list.replaceChildren(
-			...results.map((r) =>
+			...results.map((r, idx) =>
 				el("div", "knowledge-result-item", null, [
-					el("h5", null, r.metadata?.title || "Matching Context"),
+					el(
+						"h5",
+						null,
+						`[Doc ${idx + 1}] ${r.metadata?.title || r.metadata?.filename || "Matching Context"}`,
+					),
 					el("p", null, r.content),
 					el("span", null, `Relevance: ${Math.round((r.score || 0.8) * 100)}%`),
 				]),
@@ -691,6 +852,15 @@ function bindGlobalEvents() {
 		}),
 	);
 	on("knowledgeSearchForm", "submit", handleKnowledgeSearch);
+	on("addMemoryForm", "submit", handleAddMemory);
+	on("docUploadFileInput", "change", handleDocumentFileUpload);
+	const docUploadLabel = document.querySelector('label[for="docUploadFileInput"]');
+	docUploadLabel?.addEventListener("keydown", (e) => {
+		if (e.key === "Enter" || e.key === " ") {
+			e.preventDefault();
+			document.getElementById("docUploadFileInput")?.click();
+		}
+	});
 	on("researchForm", "submit", (e) =>
 		handleRunResearch(e, {
 			showToast,
@@ -811,6 +981,7 @@ async function initApp() {
 		loadDashboardMetrics(),
 		loadConversations(),
 		loadResearchReports(),
+		loadKnowledgeData(),
 	]);
 
 	if (
