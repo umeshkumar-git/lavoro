@@ -1,4 +1,5 @@
 require("dotenv").config();
+const telemetry = require("./config/telemetry");
 
 const path = require("path");
 const express = require("express");
@@ -8,7 +9,6 @@ const { GoogleGenerativeAI } = require("@google/generative-ai");
 
 const config = require("./config");
 const logger = require("./config/logger");
-const telemetry = require("./config/telemetry");
 const conversationService = require("./services/conversationService");
 const { AIOrchestrator } = require("../src/ai/orchestrator");
 const { DemoProvider, GeminiProvider } = require("../src/ai/providers");
