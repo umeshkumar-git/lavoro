@@ -1,4 +1,8 @@
-const { SearchProvider, normalizeSearchResult } = require("./searchProvider");
+const {
+	SearchProvider,
+	normalizeSearchResult,
+	normalizeFetchError,
+} = require("./searchProvider");
 
 class BraveSearchAdapter extends SearchProvider {
 	constructor({ apiKey, fetchImpl, timeoutMs = 8000 } = {}) {
@@ -46,7 +50,10 @@ class BraveSearchAdapter extends SearchProvider {
 			let data;
 			try {
 				data = await response.json();
-			} catch {
+			} catch (jsonErr) {
+				if (controller.signal.aborted) {
+					throw normalizeFetchError(jsonErr, "Brave");
+				}
 				const err = new Error("Brave Search returned invalid JSON response.");
 				err.statusCode = 502;
 				throw err;
@@ -77,6 +84,8 @@ class BraveSearchAdapter extends SearchProvider {
 				isDemo: false,
 				results,
 			};
+		} catch (err) {
+			throw normalizeFetchError(err, "Brave");
 		} finally {
 			clearTimeout(timer);
 		}

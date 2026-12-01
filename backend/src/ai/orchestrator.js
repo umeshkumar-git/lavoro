@@ -138,10 +138,22 @@ class AIOrchestrator {
 			prepared.metadata.webSearch?.citations,
 			result.tools,
 		);
+		const failedSearchTool = (result.tools || []).find(
+			(item) => (item?.tool || item?.name) === "searchWeb" && item?.result?.success === false,
+		);
 		if (finalCitations.length > 0) {
 			prepared.metadata.webSearch = {
 				queries: prepared.metadata.webSearch?.queries || [],
 				citations: finalCitations,
+			};
+		} else if (!prepared.metadata.webSearch && failedSearchTool) {
+			prepared.metadata.webSearch = {
+				queries: failedSearchTool.args?.query ? [failedSearchTool.args.query] : [],
+				citations: [],
+				limitation:
+					failedSearchTool.result?.error ||
+					failedSearchTool.result?.message ||
+					"Live web search is temporarily unavailable.",
 			};
 		}
 
@@ -183,8 +195,12 @@ class AIOrchestrator {
 
 			yield {
 				type: "search",
-				stage: "sources",
-				message: `Deep research completed (${report.sources.length} sources across ${report.iterationsExecuted} queries)`,
+				stage: report.sources.length > 0 ? "sources" : "error",
+				isError: report.sources.length === 0,
+				message:
+					report.sources.length > 0
+						? `Deep research completed (${report.sources.length} sources across ${report.iterationsExecuted} queries)`
+						: "Live web search is unavailable to verify sources for deep research.",
 				queries: report.queries,
 				sources: report.sources,
 				sourcesCount: report.sources.length,
@@ -234,6 +250,10 @@ class AIOrchestrator {
 			prepared.context.webSearch = searchResult;
 			prepared.metadata.webSearch = searchResult;
 			prepared.prompt = buildPrompt({ message: prepared.message, context: prepared.context });
+			prepared.structuredPrompt = buildStructuredPrompt({
+				message: prepared.message,
+				context: prepared.context,
+			});
 
 			const searchFailed = !searchResult.success && searchResult.citations.length === 0;
 			yield {
@@ -299,14 +319,27 @@ class AIOrchestrator {
 									isDemo: Boolean(event.result?.isDemo),
 								};
 							} else if (event.result?.success === false) {
+								const cleanLimitation =
+									event.result?.error ||
+									event.result?.message ||
+									"Live web search is temporarily unavailable.";
+								if (!prepared.metadata.webSearch?.citations?.length) {
+									prepared.metadata.webSearch = {
+										queries: Array.from(
+											new Set([
+												...(prepared.metadata.webSearch?.queries || []),
+												...(event.args?.query ? [event.args.query] : []),
+											]),
+										),
+										citations: [],
+										limitation: cleanLimitation,
+									};
+								}
 								yield {
 									type: "search",
 									stage: "error",
 									isError: true,
-									message:
-										event.result?.error ||
-										event.result?.message ||
-										"Web search failed.",
+									message: cleanLimitation,
 									queries: event.args?.query ? [event.args.query] : [],
 									sources: [],
 									sourcesCount: 0,
@@ -361,6 +394,13 @@ class AIOrchestrator {
 
 		if (signal?.aborted) return;
 
+		if (primaryError && streamedText && fullText.trim()) {
+			throw Object.assign(
+				new Error(primaryError.message || "Primary stream interrupted before completion."),
+				{ statusCode: primaryError.statusCode || 503 },
+			);
+		}
+
 		if (!fullText.trim()) {
 			const msg = primaryError?.message
 				? `All AI providers failed: ${primaryError.message}`
@@ -402,7 +442,7 @@ class AIOrchestrator {
 		const webSearchDecision = agentRoute.webSearchDecision;
 
 		let webSearch = null;
-		if (webSearchDecision.needsSearch && options.performWebSearch) {
+		if (webSearchDecision.needsSearch && options.performWebSearch && mode !== "research") {
 			webSearch = await searchService.executeWebSearch(message, {
 				webSearch: request.webSearch,
 				fetchContent: true,

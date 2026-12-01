@@ -1,5 +1,8 @@
 const { TOOL_DECLARATIONS, formatToolMessage } = require("./tools");
-const { callGemini } = require("../services/geminiService");
+const {
+	callGemini,
+	isQuotaExhaustedError,
+} = require("../services/geminiService");
 
 function extractChunkText(chunk) {
 	if (!chunk) return "";
@@ -105,7 +108,7 @@ class GeminiProvider {
 				);
 
 				if (!geminiCall.success && geminiCall.isFallback) {
-					lastError = new Error(geminiCall.error || geminiCall.text);
+					lastError = geminiCall.rawError || new Error(geminiCall.error || geminiCall.text);
 					continue;
 				}
 
@@ -220,10 +223,30 @@ class GeminiProvider {
 				: undefined;
 
 		let hasStreamMethod = false;
+		let hasEmittedPartialText = false;
 		let lastError = null;
+		const inactivityTimeoutMs = Number(
+			process.env.GEMINI_STREAM_TIMEOUT_MS ||
+			process.env.GEMINI_STREAM_INACTIVITY_MS ||
+			25_000,
+		);
+		const totalTimeoutMs = Number(
+			process.env.GEMINI_STREAM_TOTAL_TIMEOUT_MS ||
+			Math.max(20_000, inactivityTimeoutMs),
+		);
+		const connectTimeoutMs = Number(
+			process.env.GEMINI_STREAM_CONNECT_TIMEOUT_MS || 8_000,
+		);
+		const streamStartedAt = Date.now();
 
 		for (const modelName of this.modelNames) {
 			if (signal?.aborted) return;
+			const remainingBudgetMs = totalTimeoutMs - (Date.now() - streamStartedAt);
+			if (remainingBudgetMs <= 50) {
+				break;
+			}
+			const attemptInactivityMs = Math.min(inactivityTimeoutMs, remainingBudgetMs);
+			const firstByteTimeoutMs = Math.min(attemptInactivityMs, connectTimeoutMs);
 			try {
 				const model = this.client.getGenerativeModel({
 					model: modelName,
@@ -242,15 +265,6 @@ class GeminiProvider {
 
 				if (canStreamChat || canStreamDirect) {
 					hasStreamMethod = true;
-					const inactivityTimeoutMs = Number(
-						process.env.GEMINI_STREAM_TIMEOUT_MS ||
-							process.env.GEMINI_STREAM_INACTIVITY_MS ||
-							25_000,
-					);
-					const totalTimeoutMs = Number(
-						process.env.GEMINI_STREAM_TOTAL_TIMEOUT_MS ||
-							Math.max(60_000, inactivityTimeoutMs * 2),
-					);
 					const timeoutController = new AbortController();
 					const onParentAbort = () => timeoutController.abort(signal.reason);
 					if (signal) {
@@ -259,16 +273,16 @@ class GeminiProvider {
 					}
 
 					let inactivityTimer = null;
-					const resetInactivityTimer = () => {
+					const resetInactivityTimer = (timeoutWindowMs = attemptInactivityMs) => {
 						if (inactivityTimer) clearTimeout(inactivityTimer);
 						inactivityTimer = setTimeout(
 							() =>
 								timeoutController.abort(
 									new Error(
-										`Gemini stream stalled for ${inactivityTimeoutMs}ms`,
+										`Gemini stream stalled for ${timeoutWindowMs}ms`,
 									),
 								),
-							inactivityTimeoutMs,
+							timeoutWindowMs,
 						);
 					};
 					const totalTimer = setTimeout(
@@ -278,7 +292,7 @@ class GeminiProvider {
 									`Gemini stream exceeded total limit of ${totalTimeoutMs}ms`,
 								),
 							),
-						totalTimeoutMs,
+						remainingBudgetMs,
 					);
 
 					let yieldedText = false;
@@ -288,19 +302,19 @@ class GeminiProvider {
 						let iteration = 0;
 
 						while (iteration <= maxIterations) {
-							resetInactivityTimer();
+							resetInactivityTimer(firstByteTimeoutMs);
 							const streamResult = explicitContents
 								? await model.generateContentStream(
-										{ contents: explicitContents },
-										{ signal: timeoutController.signal },
-									)
+									{ contents: explicitContents },
+									{ signal: timeoutController.signal },
+								)
 								: canStreamChat
 									? await chat.sendMessageStream(currentInput, {
-											signal: timeoutController.signal,
-										})
+										signal: timeoutController.signal,
+									})
 									: await model.generateContentStream(currentInput, {
-											signal: timeoutController.signal,
-										});
+										signal: timeoutController.signal,
+									});
 
 							// Attach a noop catch on the secondary tee'd response promise so
 							// aborted/failed Gemini streams never trigger an unhandledRejection crash.
@@ -308,7 +322,7 @@ class GeminiProvider {
 								streamResult?.response &&
 								typeof streamResult.response.catch === "function"
 							) {
-								streamResult.response.catch(() => {});
+								streamResult.response.catch(() => { });
 							}
 
 							const pendingCalls = [];
@@ -328,6 +342,9 @@ class GeminiProvider {
 								if (chunkText) {
 									yieldedText = true;
 									turnYieldedText = true;
+									if (chunkText.trim().length > 0) {
+										hasEmittedPartialText = true;
+									}
 									yield { type: "token", text: chunkText, model: modelName };
 								}
 
@@ -340,9 +357,11 @@ class GeminiProvider {
 							if (pendingCalls.length > 0 && iteration < maxIterations) {
 								const functionResponses = [];
 								for (const call of pendingCalls) {
+									if (signal?.aborted) return;
 									const toolResult = await executeTool(call.name, call.args, {
 										sessionId,
 									});
+									if (signal?.aborted) return;
 									const event = {
 										type: "tool",
 										tool: call.name,
@@ -435,6 +454,13 @@ class GeminiProvider {
 				if (signal?.aborted) return;
 				lastError = err;
 				console.error(`Gemini stream failed on ${modelName}:`, err.message);
+				// Never concatenate another model's stream on top of partial output already sent to the client
+				if (hasEmittedPartialText) {
+					throw err;
+				}
+				if (isQuotaExhaustedError(err)) {
+					break;
+				}
 			}
 		}
 
@@ -451,6 +477,7 @@ class GeminiProvider {
 			maxIterations,
 			executeTool,
 			onToolCall: (event) => toolEvents.push(event),
+			structuredPrompt,
 		});
 
 		// Yield tool execution events first
@@ -704,35 +731,194 @@ function detectToolIntent(message) {
 const COMPARISON_TABLE_MARKDOWN =
 	"| Approach | Strengths | Common Use Cases |\n| :--- | :--- | :--- |\n| REST API | Simple HTTP caching, predictable resource URLs | Public APIs, CRUD services |\n| GraphQL | Flexible client-driven queries, single endpoint | Complex UI data graphs |\n| gRPC | Compact binary payloads, strict protobuf contracts | Low-latency microservice calls |";
 
+function sanitizeUserLimitation(raw) {
+	const text = String(raw || "").trim();
+	if (!text) return "live web search is temporarily unavailable.";
+	if (
+		/TAVILY_API_KEY|BRAVE_SEARCH_API_KEY|GOOGLE_SEARCH_API_KEY|GOOGLE_SEARCH_ENGINE_ID|GEMINI_API_KEY|credentials|not configured|api key|NODE_ENV|stack|ENOENT|ECONNREFUSED/i.test(
+			text,
+		)
+	) {
+		return "live web search is currently unavailable.";
+	}
+	return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+function isUsPopulationQuery(queryText) {
+	const text = String(queryText || "");
+	return (
+		/\b(us|u\.s\.|united states)\b.*\bpopulation\b/i.test(text) ||
+		/\bpopulation\b.*\b(us|u\.s\.|united states|census)\b/i.test(text) ||
+		/\bcensus bureau\b.*\bpopulation\b/i.test(text)
+	);
+}
+
+function buildUnavailableWebSearchResponse(queryText, limitation) {
+	const cleanReason = sanitizeUserLimitation(limitation);
+	const cleanReasonText = cleanReason.endsWith(".") ? cleanReason.slice(0, -1) : cleanReason;
+
+	if (isUsPopulationQuery(queryText)) {
+		return [
+			"### Live Verification Unavailable",
+			"",
+			`I cannot retrieve or verify the current U.S. population right now because ${cleanReasonText}.`,
+			"",
+			"**What is verified vs. unverified:**",
+			"- **Current U.S. population (unverified):** Reporting a current 2026 official Census estimate, demographic projection, or live counter requires live web retrieval, so I will not guess or invent a current figure.",
+			"- **Verified historical baseline:** In the **2020 U.S. Decennial Census** (reference date **April 1, 2020**), the U.S. Census Bureau recorded a resident population of **331,449,281**. That figure is an established historical baseline rather than a current count.",
+			"",
+			"**How official Census Bureau figures differ:**",
+			"- **Decennial Census count:** Complete official enumeration conducted once every 10 years (most recently April 1, 2020).",
+			"- **Official population estimates:** Annual Census Bureau estimates updated from birth, death, and net migration records.",
+			"- **Population projections:** Forward-looking demographic forecasts based on modeling assumptions.",
+			"- **Population Clock:** A modeled real-time counter estimating ongoing change rather than an exact live headcount.",
+			"",
+			"**Authoritative primary sources:**",
+			"- [U.S. Census Bureau Population Clock](https://www.census.gov/popclock/)",
+			"- [U.S. Census Bureau Population Data](https://www.census.gov/topics/population.html)",
+		].join("\n");
+	}
+
+	return [
+		"### Unable to Verify Live Information",
+		"",
+		`I could not retrieve live web sources for **"${queryText || "your query"}"** because ${cleanReasonText}.`,
+		"",
+		"**Verification status:**",
+		"- Current figures, recent updates, and real-time facts for this request cannot be verified without live web access and are not estimated here.",
+		"- Please retry shortly once live search is reachable, or consult the official primary source for this topic directly.",
+	].join("\n");
+}
+
+function buildCitationDateLabel(citation) {
+	if (citation.publishedAt) return String(citation.publishedAt);
+	if (citation.retrievedAt) {
+		return `undated, retrieved ${String(citation.retrievedAt).slice(0, 10)}`;
+	}
+	return "undated";
+}
+
+function summarizeSearchVerificationNotes(queryText, citations = [], isDemo = false) {
+	const notes = [];
+	const undatedIndices = citations
+		.filter((c) => !c.publishedAt)
+		.map((c) => `[${c.index}]`);
+	if (undatedIndices.length > 0) {
+		notes.push(
+			`- **Publication date notice:** Source${undatedIndices.length > 1 ? "s" : ""} ${undatedIndices.join(", ")} did not include a publication date; verification relies on the retrieval timestamp above.`,
+		);
+	}
+
+	// Detect distinct major quantitative figures across multiple citations (excluding 4-digit years or bare day integers)
+	if (citations.length >= 2) {
+		const citedNumbers = citations
+			.map((c) => {
+				const text = `${c.snippet || ""} ${c.extractedText || ""}`;
+				const nums =
+					text.match(
+						/\b\d[\d,.]*(?:\s*(?:million|billion|thousand|percent|%))|\b\d{1,3}(?:,\d{3})+\b/gi,
+					) || [];
+				return {
+					index: c.index,
+					domain: c.domain,
+					nums: nums
+						.map((n) => n.trim().toLowerCase())
+						.filter((n) => !/^(?:19|20)\d{2}$/.test(n))
+						.slice(0, 2),
+				};
+			})
+			.filter((entry) => entry.nums.length > 0);
+		if (citedNumbers.length >= 2) {
+			const firstSet = citedNumbers[0].nums[0];
+			const differing = citedNumbers.find((entry) => entry.nums[0] !== firstSet);
+			if (differing) {
+				notes.push(
+					`- **Cross-source comparison:** Figures vary across consulted references ([${citedNumbers[0].index}] ${citedNumbers[0].domain} vs. [${differing.index}] ${differing.domain}); verify methodology, reference date, and whether each figure is an official estimate, projection, or live counter.`,
+				);
+			}
+		}
+	}
+
+	const queryTokens = String(queryText || "")
+		.toLowerCase()
+		.replace(/[^a-z0-9\s]/g, " ")
+		.split(/\s+/)
+		.filter(
+			(t) =>
+				t.length >= 3 &&
+				!/^(the|and|for|with|what|are|how|who|from|this|that|current|latest|recent|find|tell|explain|summarize|findings|compare|versus|markdown|table|2025|2026|2027)$/i.test(
+					t,
+				),
+		);
+	if (queryTokens.length > 0) {
+		const combinedText = citations
+			.map((c) => `${c.title || ""} ${c.snippet || ""} ${c.extractedText || ""}`.toLowerCase())
+			.join(" ");
+		const hasRelevantMatch = queryTokens.some((token) => combinedText.includes(token));
+		if (!hasRelevantMatch) {
+			notes.push(
+				"- **Relevance limitation:** The returned sources do not directly establish the specific current fact requested; avoid treating them as definitive confirmation.",
+			);
+		}
+	}
+
+	if (isDemo) {
+		notes.push(
+			"- **Source scope:** Shown using offline reference corpus results because live web search is not active.",
+		);
+	}
+
+	return notes.length > 0 ? `\n\n**Verification & Freshness Notes:**\n${notes.join("\n")}` : "";
+}
+
 function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 	const mode = metadata.mode || "assistant";
 	const tool = tools[0];
 	const webSearch = metadata.webSearch;
+	const queryText = String(metadata.message || "").trim();
 	const wantsComparisonTable = /\b(compare|comparison|vs\.?|markdown table|table)\b/i.test(
-		String(metadata.message || ""),
+		queryText,
 	);
 
 	if (webSearch) {
 		const citations = webSearch.citations || [];
 		if (citations.length === 0) {
-			return `### Web Search Limitation\n\nI attempted to search the web for **"${metadata.message || "your query"}"**, but ${webSearch.limitation || "no verified web sources were returned."}\n\nPlease refine your query or check your configured search provider credentials before retrying.`;
+			if (mode === "knowledge" && metadata.context?.ragDocs?.length > 0) {
+				const docLines = metadata.context.ragDocs
+					.map(
+						(d, idx) =>
+							`- **[Doc ${idx + 1}: ${d.metadata?.title || d.metadata?.filename || "Note"}]** (relevance ${Math.round((d.score || 0) * 100)}%): ${String(d.content || "").slice(0, 220)}`,
+					)
+					.join("\n");
+				const cleanReason = sanitizeUserLimitation(webSearch.limitation);
+				return [
+					"### Document-Grounded Answer",
+					"",
+					`I retrieved **${metadata.context.ragDocs.length}** matching section(s) from your uploaded Knowledge Base:`,
+					"",
+					docLines,
+					"",
+					`> *Note: Stored Knowledge Base documents reflect your uploaded files and do not independently verify current external public statistics (especially since ${cleanReason.replace(/\.$/, "")}).*`,
+				].join("\n");
+			}
+			return buildUnavailableWebSearchResponse(queryText, webSearch.limitation);
 		}
 
 		const findings = citations
 			.map(
 				(c) =>
-					`- **${c.title}** (${c.domain}${c.publishedAt ? `, ${c.publishedAt}` : ""}) [${c.index}]: ${c.snippet || String(c.extractedText || "").slice(0, 220)}`,
+					`- **${c.title}** (${c.domain}, ${buildCitationDateLabel(c)}) [${c.index}]: ${c.snippet || String(c.extractedText || "").slice(0, 220)}`,
 			)
 			.join("\n");
 
-		const sourceNote = webSearch.isDemo
-			? `\n> *Note: Running with the offline demo search corpus (` +
-			`${webSearch.provider}). Configure \`TAVILY_API_KEY\`, \`BRAVE_SEARCH_API_KEY\`, or \`GOOGLE_SEARCH_API_KEY\` for live web results.*`
-			: "";
-
 		const tableSection = wantsComparisonTable ? `${COMPARISON_TABLE_MARKDOWN}\n\n` : "";
+		const notesSection = summarizeSearchVerificationNotes(
+			queryText,
+			citations,
+			Boolean(webSearch.isDemo),
+		);
 
-		return `### Web-Grounded Summary\n\nBased on **${citations.length} retrieved source${citations.length === 1 ? "" : "s"}**, here are the key findings for **"${metadata.message || "your question"}"**:\n\n${tableSection}${findings}\n\n**Synthesis:** The consulted sources highlight the primary developments, documentation, and current context above [1]${citations.length > 1 ? ` [2]` : ""}. Inspect the citation cards below to verify the original references.${sourceNote}`;
+		return `### Web-Grounded Summary\n\nBased on **${citations.length} retrieved source${citations.length === 1 ? "" : "s"}**, here are the key findings for **"${queryText || "your question"}"**:\n\n${tableSection}${findings}\n\n**Synthesis:** The consulted sources highlight the relevant findings and reference context above [1]${citations.length > 1 ? ` [2]` : ""}. Inspect the citation cards below to verify the original references, reference dates, and source organizations.${notesSection}`;
 	}
 
 	if (tool) {
@@ -756,7 +942,17 @@ function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 			return `I searched the project workspace for **"${tool.args.query}"** and found ${tool.result?.result?.length || 0} relevant locations.`;
 		}
 		if (tool.tool === "queryDocuments") {
-			return `I searched your knowledge base for **"${tool.args.query}"** and retrieved ${tool.result?.result?.length || 0} relevant document sections.`;
+			const hitCount = tool.result?.result?.length || 0;
+			if (hitCount === 0) {
+				return `No sufficiently relevant sections matching **"${tool.args.query}"** were found in your uploaded Knowledge Base documents.`;
+			}
+			return `I searched your uploaded Knowledge Base for **"${tool.args.query}"** and found ${hitCount} matching document section(s).`;
+		}
+		if (tool.tool === "searchWeb" && tool.result?.success === false) {
+			return buildUnavailableWebSearchResponse(
+				tool.args?.query || queryText,
+				tool.result?.error || tool.result?.message,
+			);
 		}
 	}
 
@@ -775,7 +971,11 @@ function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 					`- **[Doc ${idx + 1}: ${d.metadata?.title || d.metadata?.filename || "Note"}]** (relevance ${Math.round((d.score || 0) * 100)}%): ${String(d.content || "").slice(0, 220)}`,
 			)
 			.join("\n");
-		return `### Document-Grounded Answer\n\nI retrieved **${ctx.ragDocs.length}** relevant section(s) from your isolated Knowledge Base:\n\n${docLines}\n\nLet me know if you want to explore a specific section further.`;
+		const externalFactCaveat =
+			/\b(2025|2026|2027|current\s+\w+|latest\s+\w+|population|census)\b/i.test(queryText)
+				? `\n\n> *Note: These excerpts come from your stored Knowledge Base documents and do not independently verify current external public statistics.*`
+				: "";
+		return `### Document-Grounded Answer\n\nI retrieved **${ctx.ragDocs.length}** matching section(s) from your isolated Knowledge Base:\n\n${docLines}${externalFactCaveat}\n\nLet me know if you want to explore a specific section further.`;
 	}
 
 	const taskListText = tasks.length
@@ -786,14 +986,20 @@ function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 		return `### Technical Comparison\n\n${COMPARISON_TABLE_MARKDOWN}\n\nLet me know if you want to explore trade-offs for a specific architecture.`;
 	}
 
-	const userQuestion = String(metadata.message || "").trim();
+	if (mode !== "knowledge" && isUsPopulationQuery(queryText)) {
+		return buildUnavailableWebSearchResponse(
+			queryText,
+			"web search is disabled for this request and live verification is unavailable.",
+		);
+	}
+
 	const isPureGreeting =
 		/^(hi|hello|hey|good morning|good afternoon|good evening|greetings)[!.?\s]*$/i.test(
-			userQuestion,
+			queryText,
 		);
 	const assistantOfflineReply = isPureGreeting
 		? `${firstName ? `Hello ${firstName}! ` : "Hello! "}What question or topic would you like to explore today?`
-		: `Live AI generation is currently unavailable in offline demo mode for your question: **"${userQuestion || "your request"}"**.\n\nConfigure a valid \`GEMINI_API_KEY\` (or enable **Web Search** / upload documents in **Knowledge**) to receive real-time generated answers.`;
+		: `Live AI generation is currently unavailable for **"${queryText || "your request"}"**.\n\nIf this question requires current public facts, enable **Web Search** when live search is available, or retry shortly once live response generation is active.`;
 
 	// Standard responses by mode (strictly grounded; never returns welcome brochure for questions)
 	const responses = {
@@ -810,7 +1016,7 @@ function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 		summary: tasks.length
 			? `### Summary (${dayName})\n\n${taskListText}`
 			: `No workspace activity recorded yet for this session. Start chatting, researching, or indexing documents anytime.`,
-		knowledge: `### Knowledge Base Retrieval\n\nI checked your indexed notes and uploaded documents. Upload PDF, DOCX, TXT, or Markdown files in the **Knowledge** workspace so I can cite your materials directly.`,
+		knowledge: `### Knowledge Base Retrieval\n\nNo sufficiently relevant sections in your uploaded Knowledge Base matched this query. Upload PDF, DOCX, TXT, or Markdown files in the **Knowledge** workspace to reference your materials directly.`,
 		code: `### Code Assistant\n\nTo inspect or debug code effectively:\n1. **Check invariants & input validation** (schemas at API boundaries)\n2. **Verify async error & timeout paths** (` + "`AbortController`" + ` and explicit status checks)\n3. **Enforce access control & safe parsing**\n\nShare a code snippet or enable **Codebase** context for targeted review.`,
 	};
 

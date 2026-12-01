@@ -6,6 +6,16 @@ const { safeFetchUrl } = require("./search/safeFetcher");
 const DEFAULT_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const AUTHORITATIVE_DOMAIN_BOOSTS = [
+	"census.gov",
+	"bls.gov",
+	"cdc.gov",
+	"data.gov",
+	"sec.gov",
+	"nasa.gov",
+	"nih.gov",
+	"who.int",
+	"worldbank.org",
+	"un.org",
 	"react.dev",
 	"developer.mozilla.org",
 	"arxiv.org",
@@ -23,6 +33,8 @@ const PRODUCTIVITY_EXCLUSIONS = [
 const SEARCH_INTENT_PATTERNS = [
 	/^\/search\b/i,
 	/\b(latest|breaking|news|recent developments|current pricing|current trends)\b/i,
+	/\b(current|currently|present|today'?s)\s+(?!task|tasks|reminder|reminders|plan|schedule|file|code|mode|tab)[a-z]/i,
+	/\b(population|census|gdp|inflation|interest rate|exchange rate|stock price|weather|headcount)\b/i,
 	/\b(what happened|today'?s news|news today|events today|this week'?s news)\b/i,
 	/\b(2025|2026|2027)\b/,
 	/\b(developments in|state of|trends in)\b/i,
@@ -63,7 +75,15 @@ function generateSearchQueries(message = "") {
 
 	if (!cleaned) return [];
 
-	const queries = [cleaned.slice(0, 200)];
+	const queries = [];
+	if (/\s+OR\s+/.test(cleaned)) {
+		const clauses = cleaned
+			.split(/\s+OR\s+/)
+			.map((part) => part.replace(/^["']+|["']+$/g, "").trim())
+			.filter(Boolean);
+		queries.push(...clauses.map((c) => c.slice(0, 200)));
+	}
+	queries.push(cleaned.slice(0, 200));
 
 	const compareMatch = cleaned.match(/\bcompare\s+(.+?)\s+(?:and|vs\.?|versus)\s+(.+)/i);
 	if (compareMatch) {
@@ -81,6 +101,7 @@ function generateSearchQueries(message = "") {
 function canonicalizeUrl(rawUrl) {
 	try {
 		const url = new URL(rawUrl);
+		url.hostname = url.hostname.replace(/^www\./i, "");
 		url.hash = "";
 		for (const key of Array.from(url.searchParams.keys())) {
 			if (key.toLowerCase().startsWith("utm_") || key === "ref" || key === "fbclid") {
@@ -157,7 +178,12 @@ class SearchService {
 	}
 
 	async _searchProviderWithRetry(provider, query, options = {}) {
-		const maxRetries = options.maxRetries ?? 1;
+		if (typeof provider.isConfigured === "function" && !provider.isConfigured()) {
+			const unconfiguredErr = new Error(`${provider.name} provider is not configured.`);
+			unconfiguredErr.statusCode = 401;
+			throw unconfiguredErr;
+		}
+		const maxRetries = Math.min(Math.max(Number(options.maxRetries ?? 1), 0), 2);
 		let attempt = 0;
 		let lastError = null;
 
@@ -166,7 +192,10 @@ class SearchService {
 				return await provider.search(query, options);
 			} catch (err) {
 				lastError = err;
-				if ([400, 401, 403].includes(err.statusCode) || attempt >= maxRetries) {
+				if (
+					[400, 401, 403, 404, 422].includes(err.statusCode) ||
+					attempt >= maxRetries
+				) {
 					break;
 				}
 				await sleep(150 * (attempt + 1));
@@ -184,7 +213,6 @@ class SearchService {
 				? options.queries
 				: generateSearchQueries(message);
 		const maxResults = Math.min(Number(options.maxResults || 5), 10);
-		const cacheKey = `${queries.join("|")}::${maxResults}`;
 
 		options.onProgress?.({
 			stage: "searching",
@@ -193,26 +221,38 @@ class SearchService {
 			sourcesCount: 0,
 		});
 
-		const cached = this.cache.get(cacheKey);
-		if (cached && Date.now() - cached.cachedAt < this.cacheTtlMs && !options.skipCache) {
+		if (queries.length === 0) {
+			const limitation = "Please enter a non-empty search query.";
 			options.onProgress?.({
-				stage: "sources",
-				message: `Loaded ${cached.data.citations.length} cached sources`,
-				queries,
-				sources: cached.data.citations,
-				sourcesCount: cached.data.citations.length,
+				stage: "error",
+				isError: true,
+				message: limitation,
+				queries: [],
+				sources: [],
+				sourcesCount: 0,
 			});
 			return {
-				...cached.data,
-				cached: true,
+				success: false,
+				statusCode: 400,
+				provider: "none",
+				isDemo: false,
+				queries: [],
+				citations: [],
+				sourcesCount: 0,
+				limitation,
+				errors: [{ provider: "none", statusCode: 400 }],
+				cached: false,
 				latencyMs: Date.now() - startedAt,
 			};
 		}
 
 		const { chain, primary } = this.resolveChain();
 		if (!Array.isArray(chain) || chain.length === 0) {
-			const limitation =
-				"Web search is not configured in this environment. Configure TAVILY_API_KEY, BRAVE_SEARCH_API_KEY, or GOOGLE_SEARCH_API_KEY + GOOGLE_SEARCH_ENGINE_ID.";
+			logger.warn(
+				{ reason: "WEB_SEARCH_UNCONFIGURED", queriesCount: queries.length },
+				"Live web search requested but no active search providers are configured",
+			);
+			const limitation = "Live web search is currently unavailable.";
 			options.onProgress?.({
 				stage: "error",
 				isError: true,
@@ -235,14 +275,36 @@ class SearchService {
 				latencyMs: Date.now() - startedAt,
 			};
 		}
+
+		const cacheKey = `${primary?.name || "none"}::${queries.join("|")}::${maxResults}`;
+		const cached = this.cache.get(cacheKey);
+		if (cached && Date.now() - cached.cachedAt < this.cacheTtlMs && !options.skipCache) {
+			options.onProgress?.({
+				stage: "sources",
+				message: `Loaded ${cached.data.citations.length} cached sources`,
+				queries,
+				sources: cached.data.citations,
+				sourcesCount: cached.data.citations.length,
+			});
+			return {
+				...cached.data,
+				cached: true,
+				latencyMs: Date.now() - startedAt,
+			};
+		}
+
 		const allRawResults = [];
 		const errors = [];
+		const permanentlyFailedProviders = new Set();
 		let activeProviderName = primary?.name || "none";
 		let isDemo = activeProviderName === "mock";
 
 		for (const q of queries) {
 			let querySucceeded = false;
 			for (const provider of chain) {
+				if (permanentlyFailedProviders.has(provider.name)) {
+					continue;
+				}
 				try {
 					const resp = await this._searchProviderWithRetry(provider, q, {
 						limit: maxResults,
@@ -254,13 +316,21 @@ class SearchService {
 					querySucceeded = true;
 					break;
 				} catch (err) {
+					const statusCode = err.statusCode || 500;
+					if ([400, 401, 403, 404, 422].includes(statusCode)) {
+						permanentlyFailedProviders.add(provider.name);
+					}
+					const safeMsg = String(err?.message || "Unknown error").replace(
+						/([?&](?:key|api_key|token|cx)=)[^&\s]+/gi,
+						"$1[REDACTED]",
+					);
 					errors.push({
 						provider: provider.name,
-						statusCode: err.statusCode || 500,
-						message: err.message,
+						statusCode,
+						message: safeMsg,
 					});
 					logger.warn(
-						{ provider: provider.name, statusCode: err.statusCode, err: err.message },
+						{ provider: provider.name, statusCode, err: safeMsg },
 						"Web search provider attempt failed",
 					);
 				}
@@ -333,16 +403,16 @@ class SearchService {
 			const hasBadGateway = errors.some((e) => e.statusCode === 502);
 			if (hasAuthErr) {
 				statusCode = 401;
-				limitation = "Web search credentials are invalid or unauthorized.";
+				limitation = "Live web search is temporarily unavailable due to a service authorization issue.";
 			} else if (hasRateLimit) {
 				statusCode = 429;
-				limitation = "Web search provider rate limit exceeded. Please try again shortly.";
+				limitation = "Live web search is temporarily busy due to rate limits. Please try again shortly.";
 			} else if (hasBadGateway) {
 				statusCode = 502;
-				limitation = "Web search provider returned an invalid or malformed response.";
+				limitation = "Live web search received an invalid upstream response. Please try again shortly.";
 			} else if (errors.length > 0) {
 				statusCode = 503;
-				limitation = "Web search providers are temporarily unavailable or timed out.";
+				limitation = "Live web search is temporarily unavailable or timed out. Please try again shortly.";
 			} else {
 				limitation = "No matching web sources were found for this query.";
 			}

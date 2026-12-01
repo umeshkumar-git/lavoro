@@ -273,7 +273,10 @@ async function executeVerifiedTool(name, args = {}, context = {}) {
 			return {
 				success: true,
 				tool: name,
-				message: `Retrieved ${results.length} relevant documents.`,
+				message:
+					results.length > 0
+						? `Retrieved ${results.length} matching document section(s) from the knowledge base.`
+						: `No sufficiently relevant documents were found in the knowledge base for "${query}".`,
 				result: results,
 			};
 		}

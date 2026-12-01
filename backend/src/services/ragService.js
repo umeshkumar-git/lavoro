@@ -303,20 +303,83 @@ function matchesOwnership(rowSessionId, rowUserId, ownership = {}) {
 	return false;
 }
 
+const RAG_STOPWORDS = new Set([
+	"a",
+	"an",
+	"and",
+	"are",
+	"as",
+	"at",
+	"be",
+	"by",
+	"current",
+	"does",
+	"for",
+	"from",
+	"how",
+	"in",
+	"is",
+	"it",
+	"me",
+	"my",
+	"of",
+	"on",
+	"or",
+	"our",
+	"please",
+	"summarize",
+	"tell",
+	"that",
+	"the",
+	"this",
+	"to",
+	"uploaded",
+	"what",
+	"when",
+	"where",
+	"which",
+	"who",
+	"with",
+]);
+
+function normalizeStem(token) {
+	if (/^[a-z]{4,}s$/.test(token) && !token.endsWith("ss")) {
+		return token.slice(0, -1);
+	}
+	return token;
+}
+
+function extractLexicalTerms(text) {
+	return Array.from(
+		new Set(
+			String(text || "")
+				.toLowerCase()
+				.replace(/[^a-z0-9\s]/g, " ")
+				.split(/\s+/)
+				.filter((t) => t.length >= 2 && !RAG_STOPWORDS.has(t))
+				.map(normalizeStem),
+		),
+	);
+}
+
 /**
- * Queries the knowledge base using vector cosine similarity with strict tenant isolation.
+ * Queries the knowledge base using vector cosine similarity with strict tenant isolation
+ * and relevance gating so unrelated documents are excluded.
  * @param {string} query
  * @param {number} [limit=5]
  * @param {Object} [ownership]
+ * @param {Object} [options]
  * @returns {Promise<Array<Object>>}
  */
-async function queryDocuments(query, limit = 5, ownership = {}) {
+async function queryDocuments(query, limit = 5, ownership = {}, options = {}) {
 	const normalizedQuery = String(query || "").trim();
 	if (!normalizedQuery) {
 		return [];
 	}
 
 	const queryEmbedding = await generateEmbedding(normalizedQuery);
+	const queryTerms = extractLexicalTerms(normalizedQuery);
+	const minScore = typeof options.minScore === "number" ? options.minScore : 0.18;
 	const db = getDb();
 	const { sessionId = null, userId = null } = ownership || {};
 
@@ -364,13 +427,34 @@ async function queryDocuments(query, limit = 5, ownership = {}) {
 	}
 
 	return candidates
-		.map((item) => ({
-			id: item.id,
-			parentDocId: item.metadata?.parentDocId || item.id,
-			content: item.content,
-			metadata: item.metadata,
-			score: Number(cosineSimilarity(queryEmbedding, item.embedding).toFixed(4)),
-		}))
+		.map((item) => {
+			const score = Number(cosineSimilarity(queryEmbedding, item.embedding).toFixed(4));
+			const haystackTokens = new Set(
+				`${item.metadata?.title || ""} ${item.metadata?.filename || ""} ${item.content || ""}`
+					.toLowerCase()
+					.replace(/[^a-z0-9\s]/g, " ")
+					.split(/\s+/)
+					.filter(Boolean)
+					.map(normalizeStem),
+			);
+			const overlapCount = queryTerms.filter((term) => haystackTokens.has(term)).length;
+			return {
+				id: item.id,
+				parentDocId: item.metadata?.parentDocId || item.id,
+				content: item.content,
+				metadata: item.metadata,
+				score,
+				overlapCount,
+			};
+		})
+		.filter((item) => {
+			if (minScore <= 0) return true;
+			if (item.overlapCount > 0) {
+				return item.score >= Math.min(minScore, 0.12);
+			}
+			return item.score >= Math.max(minScore, 0.42);
+		})
+		.map(({ overlapCount: _overlapCount, ...rest }) => rest)
 		.sort((left, right) => right.score - left.score)
 		.slice(0, limit);
 }

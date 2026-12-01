@@ -131,7 +131,11 @@ test("SearchService: handles provider timeout fallback, 401 key errors, empty re
 	});
 	const authFailRes = await authFailService.executeWebSearch("latest news");
 	assert.equal(authFailRes.citations.length, 0);
-	assert.match(authFailRes.limitation, /credentials are invalid/i);
+	assert.match(authFailRes.limitation, /temporarily unavailable/i);
+	assert.doesNotMatch(
+		authFailRes.limitation,
+		/TAVILY_API_KEY|BRAVE_SEARCH_API_KEY|GOOGLE_SEARCH_API_KEY|credentials|not configured/i,
+	);
 	assert.ok(!JSON.stringify(authFailRes).includes("tvly-secret-test-key-12345"));
 
 	// 3. Zero search results produces honest limitation with zero fake citations

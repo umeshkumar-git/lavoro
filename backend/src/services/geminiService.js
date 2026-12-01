@@ -7,20 +7,67 @@ const USER_FACING_ERROR_MESSAGE =
 const FALLBACK_EMPTY_MESSAGE =
 	"I could not generate a response. Please try again.";
 
+function getErrorStatusCode(error) {
+	return (
+		error?.status ||
+		error?.statusCode ||
+		error?.response?.status ||
+		error?.cause?.status ||
+		error?.cause?.statusCode ||
+		error?.error?.code ||
+		error?.statusText
+	);
+}
+
+function collectErrorText(error) {
+	const msg = String(error?.message || "");
+	const causeMsg = String(error?.cause?.message || "");
+	const nestedMsg = String(error?.error?.message || "");
+	const nestedStatus = String(error?.error?.status || "");
+	const details = Array.isArray(error?.errorDetails)
+		? JSON.stringify(error.errorDetails)
+		: "";
+	const nestedDetails = Array.isArray(error?.error?.details)
+		? JSON.stringify(error.error.details)
+		: "";
+	return `${msg} ${causeMsg} ${nestedMsg} ${nestedStatus} ${details} ${nestedDetails}`;
+}
+
+function isQuotaExhaustedError(error) {
+	if (!error) return false;
+	const status = getErrorStatusCode(error);
+	const combined = collectErrorText(error);
+
+	return (
+		(status === 429 || status === "RESOURCE_EXHAUSTED" || /\b429\b/.test(combined)) &&
+		/exceeded your current quota|quota exceeded|check your plan and billing|QuotaFailure|GenerateRequestsPerDay|limit:\s*0/i.test(
+			combined,
+		)
+	);
+}
+
+function isDefinitiveNonRetryableGeminiError(error) {
+	if (!error) return false;
+	const status = getErrorStatusCode(error);
+	if (status === 400 || status === 401 || status === 403) {
+		return true;
+	}
+	const combined = collectErrorText(error);
+	if (/API_KEY_INVALID|invalid api key|permission_denied/i.test(combined)) {
+		return true;
+	}
+	return isQuotaExhaustedError(error);
+}
+
 function isTransientError(error) {
 	if (!error) return false;
-	const status =
-		error.status ||
-		error.statusCode ||
-		error.response?.status ||
-		error.statusText;
-
-	// Do NOT retry 400 or 401 or 403
-	if (status === 400 || status === 401 || status === 403) {
+	if (isDefinitiveNonRetryableGeminiError(error)) {
 		return false;
 	}
 
-	// Retry 429, 500, 503
+	const status = getErrorStatusCode(error);
+
+	// Retry 429 (non-quota transient rate limit), 500, 503
 	if (status === 429 || status === 500 || status === 503) {
 		return true;
 	}
@@ -184,6 +231,8 @@ async function callGemini(callFn, options = {}) {
 		success: false,
 		text: USER_FACING_ERROR_MESSAGE,
 		error: USER_FACING_ERROR_MESSAGE,
+		status: getErrorStatusCode(lastError),
+		rawError: lastError,
 		isFallback: true,
 		attempts,
 	};
@@ -192,6 +241,8 @@ async function callGemini(callFn, options = {}) {
 module.exports = {
 	callGemini,
 	isTransientError,
+	isQuotaExhaustedError,
+	isDefinitiveNonRetryableGeminiError,
 	calculateBackoffDelay,
 	USER_FACING_ERROR_MESSAGE,
 	FALLBACK_EMPTY_MESSAGE,

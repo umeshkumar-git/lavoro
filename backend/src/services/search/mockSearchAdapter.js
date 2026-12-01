@@ -114,7 +114,8 @@ class MockSearchAdapter extends SearchProvider {
 			}
 		}
 
-		const pool = matched.length > 0 ? matched : DEMO_CORPUS[0].results;
+		// Never substitute unrelated corpus entries when no topic keywords match
+		const pool = matched;
 		return {
 			provider: this.name,
 			isDemo: true,

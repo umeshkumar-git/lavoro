@@ -434,11 +434,17 @@ export function renderSourcesPanel(messageElement, citations = []) {
 		link.target = "_blank";
 		link.rel = "noopener noreferrer";
 
+		const dateText = c.publishedAt
+			? c.publishedAt
+			: c.retrievedAt
+				? `Retrieved ${String(c.retrievedAt).slice(0, 10)}`
+				: null;
+
 		return el("div", "source-card", null, [
 			el("div", "source-card-top", null, [
 				el("span", "source-index-badge", `[${c.index}]`),
 				el("span", "source-domain", c.siteName || c.domain || ""),
-				c.publishedAt ? el("span", "source-date", c.publishedAt) : null,
+				dateText ? el("span", "source-date", dateText) : null,
 			]),
 			link,
 			c.snippet ? el("p", "source-snippet", c.snippet) : null,

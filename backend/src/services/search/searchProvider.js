@@ -51,9 +51,26 @@ class SearchProvider {
 	}
 }
 
+/**
+ * Normalizes transport/timeout errors from fetch calls without leaking URL query secrets.
+ */
+function normalizeFetchError(err, providerLabel = "Web search") {
+	if (err?.statusCode) return err;
+	const msg = String(err?.message || "").toLowerCase();
+	if (err?.name === "AbortError" || msg.includes("timeout") || msg.includes("timed out")) {
+		const timeoutErr = new Error(`${providerLabel} search timed out.`);
+		timeoutErr.statusCode = 504;
+		return timeoutErr;
+	}
+	const netErr = new Error(`${providerLabel} network request failed.`);
+	netErr.statusCode = 503;
+	return netErr;
+}
+
 module.exports = {
 	SearchProvider,
 	extractDomain,
 	isSafeHttpUrl,
 	normalizeSearchResult,
+	normalizeFetchError,
 };
