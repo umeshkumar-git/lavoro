@@ -294,14 +294,14 @@ test("Web Search blocks silent mock results in production, propagates malformed 
 
 	// 2. Malformed upstream JSON / payload triggers fallback to healthy secondary provider
 	const malformedTavily = new TavilySearchAdapter({
-		apiKey: "tvly-test",
+		apiKey: "mock-tavily-stub",
 		fetchImpl: async () => ({
 			ok: true,
 			json: async () => ({ unexpected: true }),
 		}),
 	});
 	const goodBrave = new BraveSearchAdapter({
-		apiKey: "BSA-test",
+		apiKey: "mock-brave-stub",
 		fetchImpl: async () => ({
 			ok: true,
 			json: async () => ({
@@ -331,7 +331,7 @@ test("Web Search blocks silent mock results in production, propagates malformed 
 
 	// 3. Upstream 429 propagates HTTP 429 cleanly
 	const rateLimitedGoogle = new GoogleSearchAdapter({
-		apiKey: "AIza-test",
+		apiKey: "mock-google-stub",
 		engineId: "cx-test",
 		fetchImpl: async () => ({ ok: false, status: 429 }),
 	});
@@ -371,7 +371,7 @@ test("Frontend apiFetch proactively refreshes expiring JWT and preserves POST bo
 	const freshJwt = `h.${freshPayload}.s`;
 
 	store.set("lavoro-auth-token", expiredJwt);
-	store.set("lavoro-refresh-token", "refresh-tok-valid-123");
+	store.set("lavoro-refresh-token", "placeholder-refresh-initial");
 	store.set("lavoroSessionId", "sess-refresh-test");
 
 	globalThis.localStorage = {
@@ -398,7 +398,7 @@ test("Frontend apiFetch proactively refreshes expiring JWT and preserves POST bo
 			return {
 				ok: true,
 				status: 200,
-				json: async () => ({ token: freshJwt, refreshToken: "refresh-tok-new-456" }),
+				json: async () => ({ token: freshJwt, refreshToken: "placeholder-refresh-rotated" }),
 			};
 		}
 		if (seenCalls.filter((c) => c.url.endsWith("/api/chat/stream")).length === 1) {
