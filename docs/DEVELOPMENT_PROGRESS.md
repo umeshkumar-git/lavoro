@@ -126,4 +126,48 @@ This document tracks phase-by-phase implementation progress, code reviews, autom
 ### Next Phase:
 - **Phase 3: Real-Time Web Search Engine & Citations (Module B)** (Search provider abstraction, Tavily/Brave/Google Programmable Search/Mock adapters, SSRF-hardened page fetcher, domain ranking/dedup, citation builder, inline `[1]` pills and expandable source cards).
 
+---
+
+## Phase 3: Real-Time Web Search Engine & Citations (Module B)
+
+**Implementation status:** Completed (Offline/Mock & unit-mocked HTTP verified; live third-party search provider keys opt-in)  
+**Date:** December 1, 2026  
+**Git Branch:** `feat/phase-3-web-search`  
+
+### Files Created:
+- `backend/src/services/search/searchProvider.js` (Base provider abstraction, `extractDomain`, `isSafeHttpUrl`, normalized result schema).
+- `backend/src/services/search/mockSearchAdapter.js` (Deterministic offline corpus adapter `MockSearchAdapter` for zero-secret CI & demo operation).
+- `backend/src/services/search/tavilyAdapter.js`, `braveAdapter.js`, `googleAdapter.js` (Authorized REST adapters for Tavily, Brave Search, and Google Programmable Search JSON API with 8s timeouts).
+- `backend/src/services/search/index.js` (Provider chain resolution, fallback ordering, and `getSearchStatus()` capability inspection).
+- `backend/src/services/search/safeFetcher.js` (SSRF-hardened fetcher blocking localhost, private IPv4/IPv6 + IPv4-mapped IPv6, DNS rebinding checks, manual redirect validation up to 3 hops, 5s timeout, 2MB cap, HTML/date extraction).
+- `backend/src/services/searchService.js` (Intent classification `shouldUseWebSearch`, multi-query decomposition, UTM/trailing-slash deduplication, authoritative domain ranking, 5m TTL cache, retries, progress events, verified citation assembly).
+- `backend/src/routes/searchRoutes.js` (Mounted at `/api/search`: `GET /status` and rate-limited Zod-validated `POST /`).
+- `tests/unit/ssrfDefense.test.js` (Unit coverage for private CIDRs, DNS rebinding, redirect blocking, byte caps, and HTML extraction).
+- `tests/unit/searchService.test.js` (Unit & API integration coverage for intent routing, deduplication, timeout fallback, 401 key errors without key leakage, empty results, prompt-injection sandboxing, `/api/search`, and `/api/chat` citations).
+- `tests/e2e/search.spec.js` (Real browser Playwright test for Web Search toggle, SSE progress box, `[1]` inline pills, expandable `<details>` source cards, reload persistence, and axe-core accessibility).
+
+### Files Modified:
+- `backend/src/shared/schemas.js` (Added optional `webSearch` flag to `chatMessageSchema` and created `webSearchQuerySchema`).
+- `backend/src/routes/index.js` (Mounted `/api/search`).
+- `backend/src/ai/tools.js` (Added `searchWeb` controlled tool).
+- `backend/src/ai/context.js` & `backend/src/ai/prompts.js` (Added untrusted web source sandboxing and strict citation truthfulness instructions).
+- `backend/src/ai/orchestrator.js` & `backend/src/ai/providers.js` (Added web-search intent routing, live `event: search` SSE emission, citation persistence in message metadata, and fast `streamAgentLoop` failover when all Gemini model streams error).
+- `backend/src/app.js` (Forwarded `event: search` SSE events).
+- `frontend/index.html`, `frontend/js/chat.js`, `frontend/style.css` (Added `#webSearchToggle`, live `.search-progress-box`, safe `[1]` inline citation links, and expandable `.sources-panel` cards; removed `opacity: 0` from `messageFadeIn` for instant WCAG AA contrast).
+- `.env.example` & `backend/.env.example` (Documented `WEB_SEARCH_PROVIDER`, `TAVILY_API_KEY`, `BRAVE_SEARCH_API_KEY`, `GOOGLE_SEARCH_API_KEY`, `GOOGLE_SEARCH_ENGINE_ID`).
+
+### Testing Verification Gate:
+| Test Suite | Command | Total | Passed | Failed | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **In-Process Tests** | `npm test` | 129 | 129 | 0 | **PASS** |
+| **Line Coverage** | `npm run test:coverage` | 6,991 lines | 5,825 (83.32%) | 0 | **PASS** |
+| **Linter** | `npm run lint` | - | 0 errors | 0 warnings | **PASS** |
+| **Typecheck & Build** | `npm run typecheck && npm run build` | - | Valid | 0 errors | **PASS** |
+| **Playwright E2E** | `npx playwright test` | 9 | 9 | 0 | **PASS** |
+| **Live External Search Keys** | Third-party search APIs | - | - | - | **BLOCKED (No API keys in workspace `.env`; verified with unit HTTP mocks + `MockSearchAdapter`)** |
+
+### Next Phase:
+- **Phase 4: Autonomous Deep Research Agent (Module C)** (Research planner, bounded multi-query loop, source comparison & conflict detection, structured report generation, Markdown export, workspace save, and research-to-tasks integration).
+
+
 

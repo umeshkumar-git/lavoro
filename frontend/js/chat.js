@@ -393,6 +393,128 @@ function buildMessageActions(role, article, options = {}) {
 	return el("div", "message-actions", null, buttons);
 }
 
+function isSafeCitationUrl(rawUrl) {
+	try {
+		const parsed = new URL(String(rawUrl || ""));
+		return parsed.protocol === "https:" || parsed.protocol === "http:";
+	} catch {
+		return false;
+	}
+}
+
+function renderSearchProgress(messageElement, payload = {}) {
+	const tray = messageElement?.querySelector(".search-progress-tray");
+	if (!tray) return;
+
+	const queries = Array.isArray(payload.queries) ? payload.queries : [];
+	const box = el("div", "search-progress-box", null, [
+		el("div", "search-progress-status", null, [
+			el("span", "pill-sparkle", "🌐"),
+			el("span", null, payload.message || "Searching the web..."),
+		]),
+		queries.length
+			? el(
+					"div",
+					"search-query-chips",
+					null,
+					queries.map((q) => el("span", "search-query-chip", q)),
+				)
+			: null,
+	]);
+	tray.replaceChildren(box);
+}
+
+export function renderSourcesPanel(messageElement, citations = []) {
+	const tray = messageElement?.querySelector(".sources-tray");
+	if (!tray) return;
+	const valid = (citations || []).filter((c) => isSafeCitationUrl(c.url));
+	if (!valid.length) {
+		tray.replaceChildren();
+		return;
+	}
+
+	const cards = valid.map((c) => {
+		const link = el("a", "source-link", c.title || c.domain || c.url);
+		link.href = c.url;
+		link.target = "_blank";
+		link.rel = "noopener noreferrer";
+
+		return el("div", "source-card", null, [
+			el("div", "source-card-top", null, [
+				el("span", "source-index-badge", `[${c.index}]`),
+				el("span", "source-domain", c.siteName || c.domain || ""),
+				c.publishedAt ? el("span", "source-date", c.publishedAt) : null,
+			]),
+			link,
+			c.snippet ? el("p", "source-snippet", c.snippet) : null,
+		]);
+	});
+
+	const summary = el("summary", "sources-summary", `Sources (${valid.length})`);
+	const details = el("details", "sources-panel", null, [
+		summary,
+		el("div", "sources-grid", null, cards),
+	]);
+	tray.replaceChildren(details);
+}
+
+export function enhanceInlineCitations(container, citations = []) {
+	if (!container || !citations?.length) return;
+	const byIndex = new Map(
+		citations
+			.filter((c) => isSafeCitationUrl(c.url))
+			.map((c) => [String(c.index), c]),
+	);
+	if (!byIndex.size) return;
+
+	const walker = document.createTreeWalker(container, 4 /* NodeFilter.SHOW_TEXT */);
+	const textNodes = [];
+	let current = walker.nextNode();
+	while (current) {
+		const parentTag = current.parentElement?.tagName;
+		if (parentTag !== "CODE" && parentTag !== "PRE" && parentTag !== "A" && parentTag !== "SCRIPT") {
+			if (/\[\d+\]/.test(current.nodeValue || "")) {
+				textNodes.push(current);
+			}
+		}
+		current = walker.nextNode();
+	}
+
+	for (const node of textNodes) {
+		const text = node.nodeValue || "";
+		const regex = /\[(\d+)\]/g;
+		let lastIdx = 0;
+		let match;
+		const frag = document.createDocumentFragment();
+		let replaced = false;
+
+		while ((match = regex.exec(text)) !== null) {
+			const citation = byIndex.get(match[1]);
+			if (!citation) continue;
+			replaced = true;
+			if (match.index > lastIdx) {
+				frag.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
+			}
+			const a = document.createElement("a");
+			a.className = "inline-citation-pill";
+			a.href = citation.url;
+			a.target = "_blank";
+			a.rel = "noopener noreferrer";
+			a.title = `${citation.title} (${citation.domain})`;
+			a.textContent = `[${match[1]}]`;
+			frag.appendChild(a);
+			lastIdx = regex.lastIndex;
+		}
+
+		if (replaced) {
+			if (lastIdx < text.length) {
+				frag.appendChild(document.createTextNode(text.slice(lastIdx)));
+			}
+			node.parentNode?.replaceChild(frag, node);
+		}
+	}
+}
+
 export function addMessage(content, role, options = {}) {
 	const messages = document.getElementById("chatMessages");
 	if (!messages) return null;
@@ -420,14 +542,23 @@ export function addMessage(content, role, options = {}) {
 					el("span", "model-tag", options.model || "assistant"),
 					timeLabel ? el("span", "msg-timestamp", timeLabel) : null,
 				]),
+				el("div", "search-progress-tray"),
 				el("div", "tool-activity-tray"),
 				options.streaming
 					? el("div", "message-content", null, [renderThinking()])
 					: renderMessageContent(content || "", "assistant"),
+				el("div", "sources-tray"),
 				options.streaming ? null : buildMessageActions("assistant", article, options),
 			]);
 
 	article.appendChild(bubble);
+
+	if (!isUser && !options.streaming && options.citations?.length) {
+		const contentNode = article.querySelector(".message-content");
+		enhanceInlineCitations(contentNode, options.citations);
+		renderSourcesPanel(article, options.citations);
+	}
+
 	messages.appendChild(article);
 	scrollChatToBottom();
 	return article;
@@ -544,6 +675,7 @@ export function renderConversationHistory(messages = [], conversationId = null, 
 		addMessage(msg.content, msg.role, {
 			createdAt: msg.createdAt,
 			model: msg.metadata?.model || msg.mode || "assistant",
+			citations: msg.metadata?.citations || [],
 			callbacks,
 		});
 	}
@@ -594,6 +726,9 @@ export async function sendMessage(promptOverride, callbacks = {}) {
 				document.getElementById("includeProject")?.checked || false,
 			assistantContext: buildAssistantContext(),
 		};
+		if (document.getElementById("webSearchToggle")?.checked) {
+			requestPayload.webSearch = true;
+		}
 		if (chatState.activeConversationId) {
 			requestPayload.conversationId = chatState.activeConversationId;
 		}
@@ -642,6 +777,7 @@ async function readServerStream(body, messageElement, callbacks = {}) {
 	let buffer = "";
 	let fullText = "";
 	const toolItems = [];
+	let latestCitations = [];
 	const contentDiv = messageElement.querySelector(".message-content");
 
 	while (true) {
@@ -675,6 +811,12 @@ async function readServerStream(body, messageElement, callbacks = {}) {
 			if (eventType === "conversation" && payload.conversationId) {
 				chatState.activeConversationId = payload.conversationId;
 				callbacks.onConversationBound?.(payload.conversationId);
+			} else if (eventType === "search" || payload.type === "search") {
+				renderSearchProgress(messageElement, payload);
+				if (Array.isArray(payload.sources) && payload.sources.length) {
+					latestCitations = payload.sources;
+					renderSourcesPanel(messageElement, latestCitations);
+				}
 			} else if (eventType === "tool" || payload.type === "tool") {
 				const humanMsg = formatToolExecutionMessage(
 					payload.tool,
@@ -715,6 +857,9 @@ async function readServerStream(body, messageElement, callbacks = {}) {
 					{ isError: true, prompt: callbacks.prompt, callbacks },
 				);
 			} else if (eventType === "done" || payload.type === "done") {
+				if (Array.isArray(payload.citations) && payload.citations.length) {
+					latestCitations = payload.citations;
+				}
 				messageElement.classList.remove("streaming");
 			}
 		}
@@ -725,9 +870,13 @@ async function readServerStream(body, messageElement, callbacks = {}) {
 	if (fullText.trim()) {
 		messageElement.dataset.raw = fullText;
 		const rendered = renderMessageContent(fullText, "assistant");
+		enhanceInlineCitations(rendered, latestCitations);
 		const currentContent = messageElement.querySelector(".message-content");
 		if (currentContent) {
 			currentContent.replaceWith(rendered);
+		}
+		if (latestCitations.length) {
+			renderSourcesPanel(messageElement, latestCitations);
 		}
 		const bubble = messageElement.querySelector(".message-bubble");
 		if (bubble && !bubble.querySelector(".message-actions")) {

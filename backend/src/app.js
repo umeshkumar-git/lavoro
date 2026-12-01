@@ -353,6 +353,8 @@ async function handleChatStream(req, res) {
 				res.write(
 					`event: token\ndata: ${JSON.stringify({ text: event.text, type: "token", conversationId })}\n\n`,
 				);
+			} else if (event.type === "search") {
+				res.write(`event: search\ndata: ${JSON.stringify({ ...event, conversationId })}\n\n`);
 			} else if (event.type === "tool") {
 				res.write(`event: tool\ndata: ${JSON.stringify({ ...event, conversationId })}\n\n`);
 			} else if (event.type === "done") {

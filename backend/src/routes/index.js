@@ -6,6 +6,7 @@ const dashboardRoutes = require("./dashboardRoutes");
 const integrationRoutes = require("./integrationRoutes");
 const jobsRoutes = require("./jobsRoutes");
 const ragRoutes = require("./ragRoutes");
+const searchRoutes = require("./searchRoutes");
 
 const router = express.Router();
 
@@ -16,5 +17,6 @@ router.use("/dashboard", dashboardRoutes);
 router.use("/integrations", integrationRoutes);
 router.use("/jobs", jobsRoutes);
 router.use("/rag", ragRoutes);
+router.use("/search", searchRoutes);
 
 module.exports = router;

@@ -2,7 +2,13 @@ const { buildAssistantContext } = require("./context");
 const { detectMode } = require("./modes");
 const { buildPrompt } = require("./prompts");
 const { executeTool } = require("./tools");
+const { detectToolIntent } = require("./providers");
 const { addMemory, appendMessage } = require("../data/store");
+const {
+	searchService,
+	shouldUseWebSearch,
+	generateSearchQueries,
+} = require("../services/searchService");
 
 const MAX_MESSAGE_LENGTH = 24_000;
 const MAX_ATTACHMENTS = 4;
@@ -16,7 +22,7 @@ class AIOrchestrator {
 	}
 
 	async generate(request) {
-		const prepared = await this.prepare(request);
+		const prepared = await this.prepare(request, { performWebSearch: true });
 		const startedAt = Date.now();
 
 		let result;
@@ -60,6 +66,8 @@ class AIOrchestrator {
 			success: true,
 			message: result.text,
 			tools: result.tools || [],
+			citations: prepared.metadata.webSearch?.citations || [],
+			searchQueries: prepared.metadata.webSearch?.queries || [],
 			mode: prepared.mode,
 			model: result.model,
 			latencyMs: Date.now() - startedAt,
@@ -67,13 +75,47 @@ class AIOrchestrator {
 	}
 
 	async *stream(request) {
-		const prepared = await this.prepare(request);
+		const prepared = await this.prepare(request, { performWebSearch: false });
 		const startedAt = Date.now();
 		let fullText = "";
 		let model = "demo";
 		let streamed = false;
 		const executedTools = [];
 		const signal = request.signal;
+
+		if (prepared.webSearchDecision?.needsSearch && !signal?.aborted) {
+			const queries = generateSearchQueries(prepared.message);
+			yield {
+				type: "search",
+				stage: "searching",
+				message: "Searching the web...",
+				queries,
+				sourcesCount: 0,
+			};
+
+			const searchResult = await searchService.executeWebSearch(prepared.message, {
+				queries,
+				webSearch: request.webSearch,
+				fetchContent: true,
+			});
+
+			prepared.context.webSearch = searchResult;
+			prepared.metadata.webSearch = searchResult;
+			prepared.prompt = buildPrompt({ message: prepared.message, context: prepared.context });
+
+			yield {
+				type: "search",
+				stage: "sources",
+				message: searchResult.citations.length
+					? `Consulted ${searchResult.citations.length} source${searchResult.citations.length === 1 ? "" : "s"}`
+					: searchResult.limitation || "No verified web sources found.",
+				queries: searchResult.queries,
+				sources: searchResult.citations,
+				sourcesCount: searchResult.citations.length,
+				provider: searchResult.provider,
+				isDemo: searchResult.isDemo,
+			};
+		}
 
 		if (this.primaryProvider?.isConfigured?.()) {
 			try {
@@ -141,17 +183,34 @@ class AIOrchestrator {
 			mode: prepared.mode,
 			model,
 			tools: executedTools,
+			citations: prepared.metadata.webSearch?.citations || [],
+			searchQueries: prepared.metadata.webSearch?.queries || [],
 			latencyMs: Date.now() - startedAt,
 		};
 	}
 
-	async prepare(request) {
+	async prepare(request, options = {}) {
 		const message = validateMessage(request.message);
 		const attachments = validateAttachments(request.attachments);
 		const mode = detectMode(message, request.mode);
 		const projectStructure = request.includeProject
 			? await this.getProjectStructure()
 			: null;
+
+		const localToolMatch = detectToolIntent(message);
+		const webSearchDecision =
+			localToolMatch && request.webSearch !== true
+				? { needsSearch: false, reason: "local-tool-intent" }
+				: shouldUseWebSearch(message, { webSearch: request.webSearch, mode });
+
+		let webSearch = null;
+		if (webSearchDecision.needsSearch && options.performWebSearch) {
+			webSearch = await searchService.executeWebSearch(message, {
+				webSearch: request.webSearch,
+				fetchContent: true,
+			});
+		}
+
 		const context = buildAssistantContext({
 			sessionId: request.sessionId,
 			mode,
@@ -160,6 +219,7 @@ class AIOrchestrator {
 			dailyAssistantContext: validateDailyAssistantContext(
 				request.assistantContext,
 			),
+			webSearch,
 		});
 
 		return {
@@ -168,6 +228,8 @@ class AIOrchestrator {
 			message,
 			mode,
 			projectRoot: process.cwd(),
+			context,
+			webSearchDecision,
 			prompt: buildPrompt({ message, context }),
 			metadata: {
 				mode,
@@ -175,6 +237,7 @@ class AIOrchestrator {
 				sessionId: request.sessionId,
 				conversationId: request.conversationId || null,
 				context,
+				webSearch,
 			},
 		};
 	}
@@ -192,6 +255,7 @@ class AIOrchestrator {
 			mode: prepared.mode,
 			conversationId: prepared.conversationId || null,
 			tools,
+			citations: prepared.metadata.webSearch?.citations || [],
 		});
 		recordProductivityMemory(
 			prepared.sessionId,

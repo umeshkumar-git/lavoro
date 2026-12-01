@@ -123,6 +123,20 @@ const chatMessageSchema = z.object({
 		.optional(),
 	sessionId: z.string().trim().max(100).optional(),
 	conversationId: z.string().trim().max(100).optional(),
+	webSearch: z.boolean().optional(),
+});
+
+const webSearchQuerySchema = z.object({
+	query: z
+		.string({
+			required_error: "Search query is required.",
+			invalid_type_error: "Search query must be a string.",
+		})
+		.trim()
+		.min(1, "Search query cannot be empty.")
+		.max(400, "Search query must be under 400 characters."),
+	maxResults: z.number().int().min(1).max(10).optional(),
+	fetchContent: z.boolean().optional(),
 });
 
 const conversationCreateSchema = z.object({
@@ -150,6 +164,7 @@ module.exports = {
 	reminderCreateSchema,
 	planCreateSchema,
 	chatMessageSchema,
+	webSearchQuerySchema,
 	conversationCreateSchema,
 	conversationUpdateSchema,
 	dailySummarySchema,

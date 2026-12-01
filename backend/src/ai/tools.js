@@ -8,6 +8,7 @@ const {
 } = require("../data/store");
 const { searchProject } = require("../utils/projectScanner");
 const { queryDocuments } = require("../services/ragService");
+const { searchService } = require("../services/searchService");
 
 const TOOL_DECLARATIONS = [
 	{
@@ -119,6 +120,25 @@ const TOOL_DECLARATIONS = [
 			properties: {},
 		},
 	},
+	{
+		name: "searchWeb",
+		description:
+			"Searches the live web for current events, recent developments, pricing, documentation, or external facts with source citations.",
+		parameters: {
+			type: "object",
+			properties: {
+				query: {
+					type: "string",
+					description: "Focused web search query.",
+				},
+				maxResults: {
+					type: "integer",
+					description: "Maximum number of verified sources to return (default: 5).",
+				},
+			},
+			required: ["query"],
+		},
+	},
 ];
 
 /**
@@ -211,6 +231,22 @@ async function executeTool(name, args = {}, context = {}) {
 						reminders: reminders.slice(0, 5),
 						latestPlan: plans[0] || null,
 					},
+				};
+			}
+
+			case "searchWeb": {
+				const query = String(args.query || "").trim();
+				if (!query) throw new Error("Search query is required.");
+				const webResult = await searchService.executeWebSearch(query, {
+					maxResults: Number(args.maxResults) || 5,
+					webSearch: true,
+					fetchContent: true,
+				});
+				return {
+					success: webResult.success,
+					tool: name,
+					message: `Consulted ${webResult.citations.length} web sources for "${query}".`,
+					result: webResult.citations,
 				};
 			}
 

@@ -17,6 +17,7 @@ function buildAssistantContext({
 	projectStructure = null,
 	attachments = [],
 	dailyAssistantContext = null,
+	webSearch = null,
 }) {
 	const profile = getProfile(sessionId);
 	const history = getConversation(sessionId).slice(-12);
@@ -34,6 +35,7 @@ function buildAssistantContext({
 		reminders,
 		plans,
 		dailyAssistant: dailyAssistantContext,
+		webSearch,
 		project: projectStructure
 			? {
 					summary: projectStructure.summary,

@@ -117,6 +117,9 @@ class GeminiProvider {
 	}) {
 		if (!this.client) return;
 
+		let hasStreamMethod = false;
+		let lastError = null;
+
 		for (const modelName of this.modelNames) {
 			if (signal?.aborted) return;
 			try {
@@ -126,6 +129,7 @@ class GeminiProvider {
 				});
 
 				if (typeof model.generateContentStream === "function") {
+					hasStreamMethod = true;
 					const streamResult = await model.generateContentStream(prompt, {
 						signal,
 					});
@@ -141,8 +145,14 @@ class GeminiProvider {
 				}
 			} catch (err) {
 				if (signal?.aborted) return;
+				lastError = err;
 				console.error(`Gemini stream failed on ${modelName}:`, err.message);
 			}
+		}
+
+		// Do not retry non-streaming runAgentLoop when generateContentStream already failed on all models
+		if (hasStreamMethod && lastError) {
+			throw lastError;
 		}
 
 		// Fallback to agent loop if generateContentStream is not directly implemented
@@ -369,6 +379,28 @@ function detectToolIntent(message) {
 function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 	const mode = metadata.mode || "assistant";
 	const tool = tools[0];
+	const webSearch = metadata.webSearch;
+
+	if (webSearch) {
+		const citations = webSearch.citations || [];
+		if (citations.length === 0) {
+			return `### Web Search Limitation\n\nI attempted to search the web for **"${metadata.message || "your query"}"**, but ${webSearch.limitation || "no verified web sources were returned."}\n\nPlease refine your query or check your configured search provider credentials before retrying.`;
+		}
+
+		const findings = citations
+			.map(
+				(c) =>
+					`- **${c.title}** (${c.domain}${c.publishedAt ? `, ${c.publishedAt}` : ""}) [${c.index}]: ${c.snippet || String(c.extractedText || "").slice(0, 220)}`,
+			)
+			.join("\n");
+
+		const sourceNote = webSearch.isDemo
+			? `\n> *Note: Running with the offline demo search corpus (` +
+				`${webSearch.provider}). Configure \`TAVILY_API_KEY\`, \`BRAVE_SEARCH_API_KEY\`, or \`GOOGLE_SEARCH_API_KEY\` for live web results.*`
+			: "";
+
+		return `### Web-Grounded Summary\n\nBased on **${citations.length} retrieved source${citations.length === 1 ? "" : "s"}**, here are the key findings for **"${metadata.message || "your question"}"**:\n\n${findings}\n\n**Synthesis:** The consulted sources highlight the primary developments, documentation, and current context above [1]${citations.length > 1 ? ` [2]` : ""}. Inspect the citation cards below to verify the original references.${sourceNote}`;
+	}
 
 	if (tool) {
 		if (tool.tool === "createTask") {
