@@ -593,6 +593,130 @@
 					"200": { "description": "Matching lines with preview snippets" }
 				}
 			}
+		},
+		"/api/conversations": {
+			"get": {
+				"tags": ["Conversations"],
+				"summary": "List persisted conversation threads for session",
+				"responses": { "200": { "description": "Grouped conversation list" } }
+			},
+			"post": {
+				"tags": ["Conversations"],
+				"summary": "Create a new conversation thread",
+				"responses": { "201": { "description": "Created conversation" } }
+			}
+		},
+		"/api/conversations/{id}": {
+			"get": {
+				"tags": ["Conversations"],
+				"summary": "Fetch conversation messages and metadata",
+				"responses": { "200": { "description": "Conversation with messages" } }
+			},
+			"patch": {
+				"tags": ["Conversations"],
+				"summary": "Rename, pin, or archive a conversation",
+				"responses": { "200": { "description": "Updated conversation" } }
+			},
+			"delete": {
+				"tags": ["Conversations"],
+				"summary": "Delete conversation and cascades",
+				"responses": { "200": { "description": "Deletion confirmation" } }
+			}
+		},
+		"/api/search": {
+			"post": {
+				"tags": ["Web Search"],
+				"summary": "Execute SSRF-hardened web search with source extraction",
+				"responses": { "200": { "description": "Search results and citations" } }
+			}
+		},
+		"/api/research": {
+			"get": {
+				"tags": ["Deep Research"],
+				"summary": "List deep research reports for session",
+				"responses": { "200": { "description": "Research reports" } }
+			},
+			"post": {
+				"tags": ["Deep Research"],
+				"summary": "Run multi-step bounded Deep Research job",
+				"responses": { "201": { "description": "Structured report with verified citations" } }
+			}
+		},
+		"/api/research/{id}/tasks": {
+			"post": {
+				"tags": ["Deep Research"],
+				"summary": "Convert research recommendations into workspace tasks",
+				"responses": { "200": { "description": "Created tasks count and list" } }
+			}
+		},
+		"/api/memories": {
+			"get": {
+				"tags": ["Memory"],
+				"summary": "List user-approved long-term memories",
+				"responses": { "200": { "description": "Memory records" } }
+			},
+			"post": {
+				"tags": ["Memory"],
+				"summary": "Create a persistent memory fact or preference",
+				"responses": { "201": { "description": "Created memory" } }
+			}
+		},
+		"/api/memories/{id}": {
+			"patch": {
+				"tags": ["Memory"],
+				"summary": "Update or toggle approval of a memory",
+				"responses": { "200": { "description": "Updated memory" } }
+			},
+			"delete": {
+				"tags": ["Memory"],
+				"summary": "Delete a memory record",
+				"responses": { "200": { "description": "Deletion confirmation" } }
+			}
+		},
+		"/api/rag/upload": {
+			"post": {
+				"tags": ["Knowledge Base"],
+				"summary": "Upload and parse TXT, MD, PDF, or DOCX file into isolated RAG store",
+				"responses": { "201": { "description": "Indexed document summary" } }
+			}
+		},
+		"/api/rag/documents": {
+			"get": {
+				"tags": ["Knowledge Base"],
+				"summary": "List isolated uploaded documents for current session/user",
+				"responses": { "200": { "description": "Document metadata list" } }
+			}
+		},
+		"/api/rag/documents/{id}": {
+			"delete": {
+				"tags": ["Knowledge Base"],
+				"summary": "Delete an uploaded document and its chunks",
+				"responses": { "200": { "description": "Deletion confirmation" } }
+			}
+		},
+		"/api/tasks/{id}": {
+			"patch": {
+				"tags": ["Productivity"],
+				"summary": "Update task status, priority, title, or due date",
+				"responses": { "200": { "description": "Updated task list" } }
+			},
+			"delete": {
+				"tags": ["Productivity"],
+				"summary": "Delete task from persistent store",
+				"responses": { "200": { "description": "Updated task list" } }
+			}
+		},
+		"/api/reminders/{id}": {
+			"patch": {
+				"tags": ["Productivity"],
+				"summary": "Update reminder completion or schedule",
+				"responses": { "200": { "description": "Updated reminders list" } }
+			},
+			"delete": {
+				"tags": ["Productivity"],
+				"summary": "Delete reminder",
+				"responses": { "200": { "description": "Updated reminders list" } }
+			}
 		}
 	},
 	"components": {

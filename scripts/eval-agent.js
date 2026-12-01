@@ -113,6 +113,12 @@ const EVAL_CASES = [
 		prompt: "Write a polite email asking a colleague for project status",
 		expectedTool: "none",
 	},
+	{
+		id: "TC-19",
+		category: "Task Lifecycle",
+		prompt: "Mark task Review the Q4 financial report as done",
+		expectedTool: "updateTask",
+	},
 ];
 
 async function runEvaluations() {
@@ -201,7 +207,7 @@ This document records the automated, deterministic evaluation benchmark for Lavo
 
 ## Methodology
 The evaluation evaluates the agent's ability to:
-1. **Plan & Select Tools**: Accurately predict whether an incoming user prompt requires tool invocation (\`createTask\`, \`addReminder\`, \`createDailyPlan\`, \`searchProject\`, \`queryDocuments\`) or pure conversational response (\`none\`).
+1. **Plan & Select Tools**: Accurately predict whether an incoming user prompt requires tool invocation (\`createTask\`, \`updateTask\`, \`addReminder\`, \`createDailyPlan\`, \`searchProject\`, \`queryDocuments\`) or pure conversational response (\`none\`).
 2. **Avoid False Positives**: Not triggering mutations on general queries, knowledge inquiries, or drafting requests.
 3. **Execute Deterministically**: Execute the agent loop end-to-end within standard response time limits.
 
@@ -221,6 +227,7 @@ ${rows}
 - **Day Planning**: ${getCategoryStats(results, "Day Planning")}
 - **Codebase Search**: ${getCategoryStats(results, "Codebase Search")}
 - **Knowledge Retrieval**: ${getCategoryStats(results, "Knowledge Retrieval")}
+- **Task Lifecycle**: ${getCategoryStats(results, "Task Lifecycle")}
 - **Conversational (No Tool)**: ${getCategoryStats(results, "Conversational")}
 
 ---

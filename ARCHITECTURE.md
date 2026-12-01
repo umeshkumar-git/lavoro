@@ -72,11 +72,13 @@ sequenceDiagram
 
 | Tool                  | Parameters                                       | Description                                        |
 | :-------------------- | :----------------------------------------------- | :------------------------------------------------- |
-| `createTask`          | `title` (req), `priority`, `dueDate`, `category` | Inserts validated task into user workspace         |
-| `addReminder`         | `text` (req), `time`                             | Schedules a reminder alert with timestamp          |
-| `createDailyPlan`     | `focusBlocks`, `tasks`, `breaks`                 | Assembles time-blocked focus intervals             |
-| `searchProject`       | `query` (req), `maxResults`                      | Searches workspace files (admin-only, sandboxed)   |
-| `queryDocuments`      | `query` (req), `limit`                           | Performs semantic cosine search over indexed notes |
+| `createTask`          | `title` (req), `priority`, `due`, `category`     | Inserts validated task into user workspace         |
+| `updateTask`          | `taskId` or `titleMatch`, `status`, `priority`   | Updates task status or priority in SQLite          |
+| `addReminder`         | `title` (req), `when` / `time`                   | Schedules a reminder alert with timestamp          |
+| `createDailyPlan`     | `prompt`                                         | Assembles time-blocked focus intervals             |
+| `searchWeb`           | `query` (req), `maxResults`                      | SSRF-safe web search & extracted source citations  |
+| `searchProject`       | `query` (req)                                    | Searches workspace files (admin-only, sandboxed)   |
+| `queryDocuments`      | `query` (req), `limit`                           | Tenant-isolated semantic search over indexed docs  |
 | `getWorkspaceSummary` | none                                             | Returns active counts for tasks and reminders      |
 
 ---
@@ -94,6 +96,9 @@ Migrations live in `backend/src/db/migrations/` and run sequentially on startup:
 3. `003_create_rag_documents.sql`: Knowledge documents and embedding vectors.
 4. `004_create_jobs.sql`: Asynchronous background task queue items.
 5. `005_refresh_tokens.sql`: Refresh token family tracking, SHA-256 token hashes, expiration, and revocation timestamps.
+6. `006_create_conversations.sql`: Multi-thread `conversations` and message foreign keys/metadata (`pinned`, `archived`, `sources_json`, `feedback`).
+7. `007_create_research_reports.sql`: Structured Deep Research reports, search steps, and verified citations.
+8. `008_create_user_memories_and_summaries.sql`: User-approved `user_memories` and rolling `conversation_summaries`.
 
 ### Refresh Token Rotation & Family Revocation
 
@@ -149,14 +154,24 @@ Migrations live in `backend/src/db/migrations/` and run sequentially on startup:
 | :----------------------- | :----- | :------- | :--------------------------------------------------- |
 | `/api/tasks`             | `GET`  | Session  | List active and completed tasks                      |
 | `/api/tasks`             | `POST` | Session  | Create task (`title`, `priority`, `due`, `category`) |
+| `/api/tasks/:id`         | `PATCH` | Session | Update task status, priority, title, or due date     |
+| `/api/tasks/:id`         | `DELETE` | Session | Delete task from SQLite workspace                   |
 | `/api/reminders`         | `GET`  | Session  | List scheduled reminder alerts                       |
 | `/api/reminders`         | `POST` | Session  | Schedule reminder alert (`title`, `when`)            |
+| `/api/reminders/:id`     | `PATCH` | Session | Toggle done state or update reminder                 |
+| `/api/reminders/:id`     | `DELETE` | Session | Delete reminder alert                               |
 | `/api/plans`             | `GET`  | Session  | Retrieve daily time-blocked schedule                 |
 | `/api/plans`             | `POST` | Session  | Store generated daily time blocks                    |
-| `/api/conversations`     | `GET`  | Session  | Fetch conversational message history                 |
+| `/api/conversations`     | `GET` / `POST` | Session | List grouped conversations or create thread  |
+| `/api/conversations/:id` | `GET` / `PATCH` / `DELETE` | Session | Load messages, rename/pin/archive, or delete |
+| `/api/search`            | `POST` | Session  | Execute SSRF-protected web search with citations     |
+| `/api/research`          | `GET` / `POST` | Session | Run bounded Deep Research job or list reports |
+| `/api/research/:id/tasks`| `POST` | Session  | Convert research recommendations into workspace tasks |
+| `/api/memories`          | `GET` / `POST` | Session | List or create user-approved persistent memories |
+| `/api/memories/:id`      | `PATCH` / `DELETE` | Session | Approve/pause or delete persistent memory   |
 | `/api/profile`           | `GET`  | Session  | Retrieve active user profile                         |
 | `/api/profile`           | `POST` | Session  | Update user profile preferences                      |
-| `/api/dashboard/summary` | `GET`  | Session  | Cached dashboard productivity metrics                |
+| `/api/dashboard/summary` | `GET`  | Session  | Cached dashboard & Eisenhower productivity metrics   |
 | `/api/reset`             | `POST` | Dev Only | Clears current user session (disabled in prod)       |
 
 ### Knowledge & Vector Retrieval (`/api/rag`)
@@ -164,8 +179,10 @@ Migrations live in `backend/src/db/migrations/` and run sequentially on startup:
 | Endpoint             | Method | Auth    | Description                                          |
 | :------------------- | :----- | :------ | :--------------------------------------------------- |
 | `/api/rag/index`     | `POST` | Session | Ingest and chunk text documents into vector store    |
-| `/api/rag/query`     | `POST` | Session | Cosine similarity semantic search over indexed notes |
-| `/api/rag/documents` | `GET`  | Session | List indexed document summaries                      |
+| `/api/rag/upload`    | `POST` | Session | Upload `.txt`, `.md`, `.pdf`, or `.docx` ($\le 5$ MB) |
+| `/api/rag/query`     | `POST` | Session | Tenant-isolated semantic search over indexed notes   |
+| `/api/rag/documents` | `GET`  | Session | List isolated document summaries                     |
+| `/api/rag/documents/:id` | `DELETE` | Session | Delete uploaded document and its vector chunks  |
 
 ### Workspace File Tools (`/api/project` — Admin Only)
 

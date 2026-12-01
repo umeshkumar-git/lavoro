@@ -30,19 +30,21 @@ flowchart LR
 **Tech stack:** Node.js, Express 5, SQLite, Zod, JWT, Gemini, Docker, GitHub Actions.
 
 [![CI](https://github.com/umeshkumar-git/lavoro/actions/workflows/ci.yml/badge.svg)](https://github.com/umeshkumar-git/lavoro/actions/workflows/ci.yml)
-The automated test suite runs **109 passing in-process tests plus 6 Playwright browser tests with 84.68% line coverage** monitored via `c8`.
+The automated test suite runs **142 passing in-process tests plus 12 Playwright browser tests** monitored via `c8` (`82.61%` line coverage).
 
 ---
 
 ## Key Features
 
-- **Multi-Turn Autonomous Agent Loop**: Uses Gemini function calling with tools (`createTask`, `addReminder`, `createDailyPlan`, `searchProject`, `queryDocuments`) and an offline deterministic fallback for development and CI testing.
-- **Executive Morning Briefing & Day Planner**: Aggregates time-blocked focus intervals, pending high-priority actions, and simulated urgent email triaging into a single daily dashboard.
-- **Embedded SQLite Persistence with WAL**: Stores users, tasks, reminders, daily plans, and conversation histories in local SQLite (`better-sqlite3`) across restarts, managed by 5 versioned SQL migrations.
+- **Multi-Agent Routing & Controlled Tool Loop**: Intent router dispatches queries to specialist personas (`research`, `knowledge`, `code`, `productivity`, `assistant`) through a Zod-validated controlled tool registry (`createTask`, `updateTask`, `addReminder`, `createDailyPlan`, `searchWeb`, `queryDocuments`, `searchProject`, `getWorkspaceSummary`) with bounded Gemini streaming and deterministic offline fallback.
+- **Multi-Conversation Chat Workspace**: Collapsible history drawer grouped chronologically (`Pinned`, `Today`, `Yesterday`, `Previous 7 Days`, `Older`), inline user message editing, assistant reply regeneration, thumbs feedback, and clickable `[N]` source citations.
+- **SSRF-Hardened Hybrid Web Search & Deep Research Agent**: Pluggable search adapters (Tavily, Brave, Google CSE, plus offline Mock corpus) paired with private-IP/DNS-rebinding SSRF blocking (`safeFetcher.js`) and a bounded multi-step Deep Research mode producing structured reports with citation verification and one-click task conversion.
+- **Persistent User-Approved Memory & Isolated Document RAG**: Stores user-approved long-term memories (`user_memories`), conversation summaries, and tenant-isolated RAG chunks with pure-Node `.txt`/`.md`/`.pdf`/`.docx` extraction and `[Doc N]` source attribution.
+- **Eisenhower Productivity & Morning Briefing**: Full SQLite CRUD for tasks and reminders, Eisenhower quadrant pulse summary (`Do First`, `Schedule`, `Defer`, `Completed`), daily time-blocked schedules, and executive briefing synthesis.
+- **Embedded SQLite Persistence with WAL & Graceful Shutdown**: Stores all entities in local SQLite (`better-sqlite3` WAL mode) across 8 versioned SQL migrations, closing HTTP sockets and SQLite handles cleanly on `SIGTERM`/`SIGINT`.
 - **Cryptographic Refresh Token Family Rotation**: Persists only SHA-256 hashes of refresh tokens, rotates tokens on each refresh, and revokes the entire token family upon detecting reuse.
-- **In-Process Semantic Vector Search (RAG)**: Chunks text documents with 100-character overlaps and performs in-process cosine similarity searches over neural vector embeddings without external vector database dependencies.
 - **Hardened Sandboxed File Inspection**: Enforces `path.resolve` and `fs.realpath` checks, a 200 KB size limit, extension whitelisting, sensitive file blocking (`.env*`, `.key`, `.pem`), and admin-role authorization.
-- **Zero-Dependency Modular Frontend**: Decomposed into 5 ES modules (`api.js`, `auth.js`, `chat.js`, `tasks.js`, `main.js`) with safe DOM element construction that eliminates client-side XSS vulnerabilities.
+- **Modular Vanilla ES Frontend**: Organized into ES modules (`api.js`, `auth.js`, `chat.js`, `conversations.js`, `research.js`, `tasks.js`, `main.js`) with safe DOM construction, `marked` GFM rendering, `DOMPurify` XSS sanitization, and WCAG 2 AA compliance verified with `axe-core`.
 
 ---
 
@@ -98,13 +100,13 @@ Visit `http://localhost:10000` in your browser.
 Lavoro uses Node.js's native test runner (`node --test`) and `c8` for code coverage:
 
 ```bash
-# Run unit and integration test suite (109 in-process tests)
+# Run unit and integration test suite (142 in-process tests)
 npm test
 
-# Run test suite with full coverage report (84.68% lines)
+# Run test suite with full coverage report (82.61% lines)
 npm run test:coverage
 
-# Run real browser end-to-end and accessibility tests (6 Playwright tests)
+# Run real browser end-to-end and accessibility tests (12 Playwright tests)
 npx playwright test
 
 # Run ESLint (flat config) and static asset verification

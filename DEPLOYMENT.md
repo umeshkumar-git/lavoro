@@ -24,7 +24,12 @@ This guide details deploying Lavoro to **Docker**, **Google Cloud Run**, **Rende
 | `JWT_SECRET` | **Yes** | 32+ character random hex string | Secret key for signing and verifying JWTs. |
 | `GEMINI_API_KEY` | Optional* | `AIzaSy...` | Google Gemini API key (demo provider used if omitted). |
 | `AUTH_RATE_LIMIT_MAX` | Optional | `5` (or `100` for test) | Maximum auth requests per IP per minute. |
+| `API_RATE_LIMIT_MAX` | Optional | `300` (non-prod) / `60` | Maximum general API requests per minute per IP. |
 | `AI_RATE_LIMIT_PER_MIN` | Optional | `20` | Maximum AI requests per minute per user/IP. |
+| `TAVILY_API_KEY` | Optional | `tvly-...` | Live web search provider (falls back to offline mock corpus if unset). |
+| `BRAVE_SEARCH_API_KEY` | Optional | `BSA...` | Secondary live web search provider. |
+| `GOOGLE_SEARCH_API_KEY` | Optional | `AIza...` | Google Custom Search JSON API key (paired with `GOOGLE_CSE_ID`). |
+| `GEMINI_STREAM_TIMEOUT_MS` | Optional | `8000` | Bounded streaming timeout before fallback to DemoProvider. |
 | `ENABLE_PROJECT_TOOLS` | Optional | `false` | Code tool access (strictly disabled in production). |
 
 > [!NOTE]
@@ -212,7 +217,23 @@ Open [http://localhost:10000](http://localhost:10000) in your browser.
 
 ---
 
-## 6. Live Health & Verification Checklist
+## 6. SQLite WAL Backup & Recovery Procedure
+
+Because Lavoro uses SQLite in `WAL` (`Write-Ahead Logging`) mode (`lavoro.db`, `lavoro.db-wal`, `lavoro.db-shm`), always create consistent snapshots using SQLite's online `.backup` API rather than copying raw files mid-write:
+
+```bash
+# Consistent online snapshot without stopping the server
+sqlite3 data/lavoro.db ".backup 'backups/lavoro-$(date +%F).db'"
+
+# Verify integrity of backup snapshot
+sqlite3 "backups/lavoro-$(date +%F).db" "PRAGMA integrity_check;"
+```
+
+To restore cleanly: stop the container/process (waiting for `SIGTERM` graceful shutdown to flush SQLite and close sockets), replace `data/lavoro.db` alongside removing stale `-wal`/`-shm` sidecars if switching snapshots, and restart with `npm start` (auto-migrations run idempotently).
+
+---
+
+## 7. Live Health & Verification Checklist
 
 Once deployed, verify the service endpoints using `curl` or in the browser:
 

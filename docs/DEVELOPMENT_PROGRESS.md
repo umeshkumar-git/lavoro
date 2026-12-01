@@ -295,6 +295,47 @@ This document tracks phase-by-phase implementation progress, code reviews, autom
 ### Next Phase:
 - **Phase 8: Production Hardening & Documentation** (Graceful HTTP/SQLite shutdown in `backend/server.js`, benchmark & eval execution, OpenAPI spec & engineering docs updates covering backup/recovery, architecture, deployment, and Phase 1–7 APIs).
 
+---
+
+## Phase 8: Production Hardening & Engineering Documentation (Completed on `feat/phase-8-hardening`)
+
+### Implemented Changes
+1. **Graceful HTTP & SQLite Shutdown**
+   - Updated [server.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/server.js) with bounded request/header timeouts (`60s`/`65s`) and `SIGTERM`/`SIGINT` signal handlers that close active HTTP sockets before closing the SQLite WAL connection via `closeDatabase()`.
+2. **OpenAPI & Engineering Documentation**
+   - Updated [openapi.json](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/backend/src/docs/openapi.json) with Phase 1–7 REST endpoints (`/api/conversations*`, `/api/search`, `/api/research*`, `/api/memories*`, `/api/rag/upload`, `/api/rag/documents*`, `/api/tasks/{id}`, `/api/reminders/{id}`).
+   - Updated [README.md](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/README.md), [ARCHITECTURE.md](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/ARCHITECTURE.md), and [DEPLOYMENT.md](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/DEPLOYMENT.md) covering Modules A–G, all 8 migrations, new search/timeout environment variables, and consistent online SQLite WAL backup/recovery procedures.
+3. **Evaluation Benchmark & Hardening Verification**
+   - Extended [eval-agent.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/scripts/eval-agent.js) with Task Lifecycle (`updateTask`) coverage (`TC-19`), regenerating [EVALS.md](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/EVALS.md) with 19/19 passing cases (`100.0%` on `DemoProvider`).
+   - Added [serverHardening.test.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/tests/unit/serverHardening.test.js) validating OpenAPI JSON endpoints and subprocess `SIGTERM` graceful exit (`code === 0`).
+   - Executed `npm run bench` (`autocannon`, 5s x 10 connections): verified `aiRateLimiter` returns HTTP 429 after the configured 20 req/min burst allowance (`7,691.2 req/s` peak handling on `/api/ai/chat`, `1 ms` p50; `8,258.4 req/s` on `/api/ai/stream`, `1 ms` p50).
+
+### Test Execution Results
+
+| Check | Command | Total | Passed | Failed | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **In-Process Tests** | `npm test` | 142 | 142 | 0 | **PASS** |
+| **Line Coverage** | `npm run test:coverage` | 9,624 lines | 7,951 (82.61%) | 0 | **PASS** |
+| **Linter** | `npm run lint` | - | 0 errors | 0 warnings | **PASS** |
+| **Typecheck & Build** | `npm run typecheck && npm run build` | - | Valid | 0 errors | **PASS** |
+| **Playwright E2E** | `npx playwright test` | 12 | 12 | 0 | **PASS** |
+| **Agent Tool Eval** | `npm run eval` | 19 | 19 | 0 | **PASS** (`DemoProvider`) |
+
+---
+
+## Phase 9: Final Acceptance Summary (Completed on `main`)
+
+| Acceptance Domain | Verification Evidence | Status |
+| :--- | :--- | :--- |
+| **Multi-Conversation Chat UI (Module A)** | Grouping, rename, pin, archive, delete modal, inline edit, regenerate, feedback, mobile drawer ([chat-conversations.spec.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/tests/e2e/chat-conversations.spec.js)) | **VERIFIED** |
+| **Hybrid Web Search & SSRF Defense (Module B)** | Protocol/IPv4/IPv6 hex-mapped SSRF blocks, DNS check, live `[N]` citations & expandable sources ([ssrfDefense.test.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/tests/unit/ssrfDefense.test.js), [search.spec.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/tests/e2e/search.spec.js)) | **VERIFIED** (offline/mock search corpus; live Tavily/Brave/Google CSE keys not configured in `.env`) |
+| **Deep Research Agent (Module C)** | Bounded 4-iteration loop, structured report, fabricated citation stripping, source removal, task conversion ([researchAgent.test.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/tests/unit/researchAgent.test.js), [research.spec.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/tests/e2e/research.spec.js)) | **VERIFIED** |
+| **Multi-Agent Routing & Controlled Tools (Module D)** | `IntentRouter`, Zod `runControlledTool`, allowlist, permissions, timeout, `tool.audit` logging ([orchestratorAgents.test.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/tests/unit/orchestratorAgents.test.js)) | **VERIFIED** |
+| **Memory & Isolated Document RAG (Modules E & F)** | User-approved memories CRUD, sliding summaries, TXT/MD/PDF/DOCX parser, multi-tenant RAG isolation ([memoryAndRag.test.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/tests/unit/memoryAndRag.test.js), [knowledge.spec.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/tests/e2e/knowledge.spec.js)) | **VERIFIED** |
+| **Productivity Lifecycle & Eisenhower Matrix (Module G)** | Persistent `PATCH`/`DELETE` for tasks & reminders, `updateTask` AI tool, Eisenhower pulse strip ([productivityWorkflows.test.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/tests/unit/productivityWorkflows.test.js), [productivity.spec.js](file:///Users/umeshshah/Umesh%20Stuff/daily-assistant/tests/e2e/productivity.spec.js)) | **VERIFIED** |
+| **Accessibility (WCAG 2 AA)** | `@axe-core/playwright` zero critical/serious violations across Auth, Conversations, Research, Search, Knowledge/Memory, Tasks & Briefing specs | **VERIFIED** |
+| **Live External LLM / Third-Party Keys** | `gemini-3-flash-preview` free-tier daily quota (`20 req/day`) exhausted with `429`; graceful failover to `gemini-3.1-flash-lite` / `DemoProvider` verified | **EXTERNAL QUOTA / KEYS OPT-IN** |
+
 
 
 
