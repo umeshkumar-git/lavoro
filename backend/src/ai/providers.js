@@ -1,6 +1,40 @@
 const { TOOL_DECLARATIONS, formatToolMessage } = require("./tools");
 const { callGemini } = require("../services/geminiService");
 
+function extractChunkText(chunk) {
+	if (!chunk) return "";
+	const parts = chunk?.candidates?.[0]?.content?.parts;
+	if (Array.isArray(parts)) {
+		return parts
+			.filter((p) => typeof p?.text === "string" && p.text.length > 0)
+			.map((p) => p.text)
+			.join("");
+	}
+	try {
+		const txt = typeof chunk.text === "function" ? chunk.text() : chunk.text;
+		return typeof txt === "string" ? txt : "";
+	} catch {
+		return "";
+	}
+}
+
+function extractChunkFunctionCalls(chunk) {
+	if (!chunk) return [];
+	if (typeof chunk.functionCalls === "function") {
+		try {
+			const calls = chunk.functionCalls();
+			if (Array.isArray(calls) && calls.length > 0) return calls;
+		} catch {
+			/* ignore */
+		}
+	}
+	const parts = chunk?.candidates?.[0]?.content?.parts;
+	if (Array.isArray(parts)) {
+		return parts.filter((p) => p?.functionCall).map((p) => p.functionCall);
+	}
+	return [];
+}
+
 class GeminiProvider {
 	constructor({ apiKey, modelNames, GoogleGenerativeAI }) {
 		this.modelNames = modelNames;
@@ -125,42 +159,139 @@ class GeminiProvider {
 					tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
 				});
 
-				if (typeof model.generateContentStream === "function") {
+				const chat =
+					typeof model.startChat === "function" ? model.startChat() : null;
+				const canStreamChat =
+					chat && typeof chat.sendMessageStream === "function";
+				const canStreamDirect =
+					typeof model.generateContentStream === "function";
+
+				if (canStreamChat || canStreamDirect) {
 					hasStreamMethod = true;
-					const streamTimeoutMs = Number(process.env.GEMINI_STREAM_TIMEOUT_MS || 8000);
+					const inactivityTimeoutMs = Number(
+						process.env.GEMINI_STREAM_TIMEOUT_MS ||
+							process.env.GEMINI_STREAM_INACTIVITY_MS ||
+							12_000,
+					);
+					const totalTimeoutMs = Number(
+						process.env.GEMINI_STREAM_TOTAL_TIMEOUT_MS ||
+							Math.max(45_000, inactivityTimeoutMs * 2),
+					);
 					const timeoutController = new AbortController();
 					const onParentAbort = () => timeoutController.abort(signal.reason);
 					if (signal) {
 						if (signal.aborted) return;
 						signal.addEventListener("abort", onParentAbort, { once: true });
 					}
-					const timer = setTimeout(
-						() => timeoutController.abort(new Error(`Gemini stream timed out after ${streamTimeoutMs}ms`)),
-						streamTimeoutMs,
+
+					let inactivityTimer = null;
+					const resetInactivityTimer = () => {
+						if (inactivityTimer) clearTimeout(inactivityTimer);
+						inactivityTimer = setTimeout(
+							() =>
+								timeoutController.abort(
+									new Error(
+										`Gemini stream stalled for ${inactivityTimeoutMs}ms`,
+									),
+								),
+							inactivityTimeoutMs,
+						);
+					};
+					const totalTimer = setTimeout(
+						() =>
+							timeoutController.abort(
+								new Error(
+									`Gemini stream exceeded total limit of ${totalTimeoutMs}ms`,
+								),
+							),
+						totalTimeoutMs,
 					);
 
-					let yieldedToken = false;
+					let yieldedAny = false;
 					try {
-						const streamResult = await model.generateContentStream(prompt, {
-							signal: timeoutController.signal,
-						});
-						// Attach a noop catch on the secondary tee'd response promise so
-						// aborted/failed Gemini streams never trigger an unhandledRejection crash.
-						if (streamResult?.response && typeof streamResult.response.catch === "function") {
-							streamResult.response.catch(() => {});
-						}
-						for await (const chunk of streamResult.stream) {
-							if (signal?.aborted) return;
-							const chunkText =
-								typeof chunk.text === "function" ? chunk.text() : chunk.text;
-							if (chunkText) {
-								yieldedToken = true;
-								yield { type: "token", text: chunkText, model: modelName };
+						let currentInput = prompt;
+						let iteration = 0;
+
+						while (iteration <= maxIterations) {
+							resetInactivityTimer();
+							const streamResult = canStreamChat
+								? await chat.sendMessageStream(currentInput, {
+										signal: timeoutController.signal,
+									})
+								: await model.generateContentStream(currentInput, {
+										signal: timeoutController.signal,
+									});
+
+							// Attach a noop catch on the secondary tee'd response promise so
+							// aborted/failed Gemini streams never trigger an unhandledRejection crash.
+							if (
+								streamResult?.response &&
+								typeof streamResult.response.catch === "function"
+							) {
+								streamResult.response.catch(() => {});
 							}
+
+							const pendingCalls = [];
+							let turnYieldedText = false;
+
+							for await (const chunk of streamResult.stream) {
+								if (signal?.aborted) return;
+								resetInactivityTimer();
+
+								const chunkText = extractChunkText(chunk);
+								if (chunkText) {
+									yieldedAny = true;
+									turnYieldedText = true;
+									yield { type: "token", text: chunkText, model: modelName };
+								}
+
+								const calls = extractChunkFunctionCalls(chunk);
+								if (calls.length > 0) {
+									pendingCalls.push(...calls);
+								}
+							}
+
+							if (pendingCalls.length > 0 && iteration < maxIterations) {
+								const functionResponses = [];
+								for (const call of pendingCalls) {
+									const toolResult = await executeTool(call.name, call.args, {
+										sessionId,
+									});
+									const event = {
+										type: "tool",
+										tool: call.name,
+										args: call.args,
+										message: formatToolMessage(call.name, toolResult),
+										result: toolResult,
+									};
+									yieldedAny = true;
+									yield event;
+									functionResponses.push({
+										functionResponse: {
+											name: call.name,
+											response: toolResult,
+										},
+									});
+								}
+
+								iteration += 1;
+								if (canStreamChat) {
+									currentInput = functionResponses;
+									continue;
+								}
+								break;
+							}
+
+							if (turnYieldedText || yieldedAny) {
+								return;
+							}
+							break;
 						}
-						if (yieldedToken) return;
+
+						if (yieldedAny) return;
 					} finally {
-						clearTimeout(timer);
+						if (inactivityTimer) clearTimeout(inactivityTimer);
+						clearTimeout(totalTimer);
 						if (signal) signal.removeEventListener("abort", onParentAbort);
 					}
 				}

@@ -334,7 +334,12 @@ async function handleChatRequest(req, res) {
 		const userId = req.user?.id || null;
 		let conversationId = req.body?.conversationId;
 
-		if (!conversationId) {
+		if (conversationId) {
+			await conversationService.getConversation(conversationId, {
+				sessionId,
+				userId,
+			});
+		} else {
 			const activeConv = await conversationService.getOrCreateActiveConversation({
 				sessionId,
 				userId,
@@ -379,12 +384,21 @@ async function handleChatStream(req, res) {
 	const userId = req.user?.id || null;
 	let conversationId = req.body?.conversationId;
 
-	if (!conversationId) {
-		const activeConv = await conversationService.getOrCreateActiveConversation({
-			sessionId,
-			userId,
-		});
-		conversationId = activeConv.id;
+	try {
+		if (conversationId) {
+			await conversationService.getConversation(conversationId, {
+				sessionId,
+				userId,
+			});
+		} else {
+			const activeConv = await conversationService.getOrCreateActiveConversation({
+				sessionId,
+				userId,
+			});
+			conversationId = activeConv.id;
+		}
+	} catch (error) {
+		return sendError(res, error);
 	}
 
 	res.writeHead(200, {

@@ -30,7 +30,9 @@ This guide details deploying Lavoro to **Docker**, **Google Cloud Run**, **Rende
 | `BRAVE_SEARCH_API_KEY` | Optional | `BSA...` | Secondary live web search provider. |
 | `GOOGLE_SEARCH_API_KEY` | Optional | `AIza...` | Google Custom Search JSON API key (paired with `GOOGLE_SEARCH_ENGINE_ID`). |
 | `GOOGLE_SEARCH_ENGINE_ID` | Optional | `012345...` | Google Programmable Search Engine (`cx`) identifier. |
-| `GEMINI_STREAM_TIMEOUT_MS` | Optional | `8000` | Bounded streaming timeout before fallback to DemoProvider. |
+| `GEMINI_STREAM_TIMEOUT_MS` | Optional | `12000` | Per-chunk / initial stream inactivity timeout (ms) before failing over. |
+| `GEMINI_STREAM_TOTAL_TIMEOUT_MS` | Optional | `45000` | Maximum total duration (ms) permitted for a single streaming turn. |
+| `ALLOW_MOCK_SEARCH` | Optional | `false` in prod | Must be `false` (default) in `NODE_ENV=production` so offline mock results never mask missing search keys. |
 | `ENABLE_PROJECT_TOOLS` | Optional | `false` | Code tool access (strictly disabled in production). |
 
 > [!NOTE]

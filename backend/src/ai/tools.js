@@ -301,10 +301,22 @@ async function executeVerifiedTool(name, args = {}, context = {}) {
 				webSearch: true,
 				fetchContent: true,
 			});
+			if (!webResult.success && webResult.citations.length === 0) {
+				return {
+					success: false,
+					tool: name,
+					error: webResult.limitation || "Web search failed or returned no verified results.",
+					message: webResult.limitation || "Web search failed.",
+					statusCode: webResult.statusCode || 503,
+					result: [],
+				};
+			}
 			return {
-				success: webResult.success,
+				success: true,
 				tool: name,
 				message: `Consulted ${webResult.citations.length} web sources for "${query}".`,
+				provider: webResult.provider,
+				isDemo: webResult.isDemo,
 				result: webResult.citations,
 			};
 		}

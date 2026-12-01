@@ -14,6 +14,27 @@ const { researchAgentService } = require("../services/researchAgentService");
 const MAX_MESSAGE_LENGTH = 24_000;
 const MAX_ATTACHMENTS = 4;
 
+function mergeToolCitations(existing = [], tools = []) {
+	const merged = Array.isArray(existing) ? [...existing] : [];
+	const seen = new Set(merged.map((c) => c?.url).filter(Boolean));
+
+	for (const item of tools || []) {
+		const toolName = item?.tool || item?.name;
+		if (toolName !== "searchWeb") continue;
+		const toolCitations = item?.result?.result;
+		if (!Array.isArray(toolCitations)) continue;
+		for (const c of toolCitations) {
+			if (!c?.url || seen.has(c.url)) continue;
+			seen.add(c.url);
+			merged.push({
+				...c,
+				index: merged.length + 1,
+			});
+		}
+	}
+	return merged.map((c, idx) => ({ ...c, index: idx + 1 }));
+}
+
 class AIOrchestrator {
 	constructor({ primaryProvider, fallbackProvider, getProjectStructure } = {}) {
 		const { DemoProvider } = require("./providers");
@@ -74,17 +95,36 @@ class AIOrchestrator {
 			}
 		}
 
-		if (!result) {
+		if (!result && this.fallbackProvider) {
 			result = await this.fallbackProvider.runAgentLoop({
 				prompt: prepared.prompt,
 				sessionId: prepared.sessionId,
 				executeTool: (name, args, ctx) =>
 					executeTool(name, args, {
 						...ctx,
+						userId: request.userId || null,
 						projectRoot: prepared.projectRoot,
 					}),
 				metadata: prepared.metadata,
 			});
+		}
+
+		if (!result || (!result.text && !(result.tools || []).length)) {
+			throw Object.assign(
+				new Error("All AI providers failed to generate a response. Please retry shortly."),
+				{ statusCode: 503 },
+			);
+		}
+
+		const finalCitations = mergeToolCitations(
+			prepared.metadata.webSearch?.citations,
+			result.tools,
+		);
+		if (finalCitations.length > 0) {
+			prepared.metadata.webSearch = {
+				queries: prepared.metadata.webSearch?.queries || [],
+				citations: finalCitations,
+			};
 		}
 
 		this.recordExchange(prepared, result.text, result.tools);
@@ -92,7 +132,7 @@ class AIOrchestrator {
 		return synthesizeResponse({
 			text: result.text,
 			tools: result.tools || [],
-			citations: prepared.metadata.webSearch?.citations || [],
+			citations: finalCitations,
 			agent: prepared.agentRoute?.agent || "assistant",
 			mode: prepared.mode,
 			model: result.model,
@@ -177,9 +217,11 @@ class AIOrchestrator {
 			prepared.metadata.webSearch = searchResult;
 			prepared.prompt = buildPrompt({ message: prepared.message, context: prepared.context });
 
+			const searchFailed = !searchResult.success && searchResult.citations.length === 0;
 			yield {
 				type: "search",
-				stage: "sources",
+				stage: searchFailed ? "error" : "sources",
+				isError: searchFailed,
 				message: searchResult.citations.length
 					? `Consulted ${searchResult.citations.length} source${searchResult.citations.length === 1 ? "" : "s"}`
 					: searchResult.limitation || "No verified web sources found.",
@@ -206,11 +248,53 @@ class AIOrchestrator {
 					signal,
 				})) {
 					if (signal?.aborted) return;
-					streamed = true;
 					if (event.type === "tool") {
+						streamed = true;
 						executedTools.push(event);
 						yield event;
+						if (event.tool === "searchWeb") {
+							if (event.result?.success && Array.isArray(event.result?.result)) {
+								const mergedCitations = mergeToolCitations(
+									prepared.metadata.webSearch?.citations,
+									[event],
+								);
+								prepared.metadata.webSearch = {
+									queries: Array.from(
+										new Set([
+											...(prepared.metadata.webSearch?.queries || []),
+											...(event.args?.query ? [event.args.query] : []),
+										]),
+									),
+									citations: mergedCitations,
+								};
+								yield {
+									type: "search",
+									stage: "sources",
+									isError: false,
+									message: event.message || `Consulted ${mergedCitations.length} sources`,
+									queries: prepared.metadata.webSearch.queries,
+									sources: mergedCitations,
+									sourcesCount: mergedCitations.length,
+									provider: event.result?.provider || "live",
+									isDemo: Boolean(event.result?.isDemo),
+								};
+							} else if (event.result?.success === false) {
+								yield {
+									type: "search",
+									stage: "error",
+									isError: true,
+									message:
+										event.result?.error ||
+										event.result?.message ||
+										"Web search failed.",
+									queries: event.args?.query ? [event.args.query] : [],
+									sources: [],
+									sourcesCount: 0,
+								};
+							}
+						}
 					} else if (event.type === "chunk" || event.type === "token") {
+						streamed = true;
 						model = event.model;
 						fullText += event.text;
 						yield event;
@@ -225,13 +309,14 @@ class AIOrchestrator {
 			}
 		}
 
-		if (!streamed && !signal?.aborted) {
+		if (!streamed && !signal?.aborted && this.fallbackProvider) {
 			for await (const event of this.fallbackProvider.streamAgentLoop({
 				prompt: prepared.prompt,
 				sessionId: prepared.sessionId,
 				executeTool: (name, args, ctx) =>
 					executeTool(name, args, {
 						...ctx,
+						userId: request.userId || null,
 						projectRoot: prepared.projectRoot,
 					}),
 				metadata: prepared.metadata,
@@ -250,6 +335,13 @@ class AIOrchestrator {
 		}
 
 		if (signal?.aborted) return;
+
+		if (!fullText && !executedTools.length) {
+			throw Object.assign(
+				new Error("All AI providers failed to generate a response. Please retry shortly."),
+				{ statusCode: 503 },
+			);
+		}
 
 		this.recordExchange(prepared, fullText, executedTools);
 

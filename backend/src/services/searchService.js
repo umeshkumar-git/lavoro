@@ -210,9 +210,34 @@ class SearchService {
 		}
 
 		const { chain, primary } = this.resolveChain();
+		if (!Array.isArray(chain) || chain.length === 0) {
+			const limitation =
+				"Web search is not configured in this environment. Configure TAVILY_API_KEY, BRAVE_SEARCH_API_KEY, or GOOGLE_SEARCH_API_KEY + GOOGLE_SEARCH_ENGINE_ID.";
+			options.onProgress?.({
+				stage: "error",
+				isError: true,
+				message: limitation,
+				queries,
+				sources: [],
+				sourcesCount: 0,
+			});
+			return {
+				success: false,
+				statusCode: 503,
+				provider: "none",
+				isDemo: false,
+				queries,
+				citations: [],
+				sourcesCount: 0,
+				limitation,
+				errors: [{ provider: "none", statusCode: 503 }],
+				cached: false,
+				latencyMs: Date.now() - startedAt,
+			};
+		}
 		const allRawResults = [];
 		const errors = [];
-		let activeProviderName = primary?.name || "mock";
+		let activeProviderName = primary?.name || "none";
 		let isDemo = activeProviderName === "mock";
 
 		for (const q of queries) {
@@ -301,17 +326,32 @@ class SearchService {
 		}
 
 		let limitation = null;
+		let statusCode = 200;
 		if (citations.length === 0) {
 			const hasAuthErr = errors.some((e) => e.statusCode === 401 || e.statusCode === 403);
-			limitation = hasAuthErr
-				? "Web search credentials are invalid or unauthorized."
-				: errors.length > 0
-					? "Web search providers are temporarily unavailable or timed out."
-					: "No matching web sources were found for this query.";
+			const hasRateLimit = errors.some((e) => e.statusCode === 429);
+			const hasBadGateway = errors.some((e) => e.statusCode === 502);
+			if (hasAuthErr) {
+				statusCode = 401;
+				limitation = "Web search credentials are invalid or unauthorized.";
+			} else if (hasRateLimit) {
+				statusCode = 429;
+				limitation = "Web search provider rate limit exceeded. Please try again shortly.";
+			} else if (hasBadGateway) {
+				statusCode = 502;
+				limitation = "Web search provider returned an invalid or malformed response.";
+			} else if (errors.length > 0) {
+				statusCode = 503;
+				limitation = "Web search providers are temporarily unavailable or timed out.";
+			} else {
+				limitation = "No matching web sources were found for this query.";
+			}
 		}
 
+		const isSuccess = citations.length > 0 || errors.length === 0;
 		const payload = {
-			success: citations.length > 0 || errors.length === 0,
+			success: isSuccess,
+			statusCode: isSuccess ? 200 : statusCode,
 			provider: activeProviderName,
 			isDemo,
 			queries,
@@ -328,8 +368,12 @@ class SearchService {
 		}
 
 		options.onProgress?.({
-			stage: "sources",
-			message: `Consulted ${citations.length} source${citations.length === 1 ? "" : "s"}`,
+			stage: !isSuccess ? "error" : "sources",
+			isError: !isSuccess,
+			message:
+				citations.length > 0
+					? `Consulted ${citations.length} source${citations.length === 1 ? "" : "s"}`
+					: limitation || "No matching web sources found.",
 			queries,
 			sources: citations,
 			sourcesCount: citations.length,

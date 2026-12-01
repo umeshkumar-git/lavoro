@@ -43,8 +43,20 @@ class BraveSearchAdapter extends SearchProvider {
 				throw err;
 			}
 
-			const data = await response.json();
-			const results = (data?.web?.results || [])
+			let data;
+			try {
+				data = await response.json();
+			} catch {
+				const err = new Error("Brave Search returned invalid JSON response.");
+				err.statusCode = 502;
+				throw err;
+			}
+			if (!data || typeof data !== "object" || !Array.isArray(data?.web?.results)) {
+				const err = new Error("Brave Search returned an unexpected payload structure.");
+				err.statusCode = 502;
+				throw err;
+			}
+			const results = data.web.results
 				.map((item, idx) =>
 					normalizeSearchResult(
 						{

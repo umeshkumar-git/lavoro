@@ -45,8 +45,20 @@ class TavilySearchAdapter extends SearchProvider {
 				throw err;
 			}
 
-			const data = await response.json();
-			const results = (data?.results || [])
+			let data;
+			try {
+				data = await response.json();
+			} catch {
+				const err = new Error("Tavily search returned invalid JSON response.");
+				err.statusCode = 502;
+				throw err;
+			}
+			if (!data || typeof data !== "object" || !Array.isArray(data.results)) {
+				const err = new Error("Tavily search returned an unexpected payload structure.");
+				err.statusCode = 502;
+				throw err;
+			}
+			const results = data.results
 				.map((item) =>
 					normalizeSearchResult(
 						{

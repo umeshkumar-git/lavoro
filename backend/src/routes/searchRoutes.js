@@ -20,9 +20,12 @@ router.post("/", aiRateLimiter, validateBody(webSearchQuerySchema), async (req, 
 			fetchContent: req.body.fetchContent,
 			webSearch: true,
 		});
-		res.json(result);
+		if (!result.success && result.citations.length === 0) {
+			return res.status(result.statusCode || 503).json(result);
+		}
+		return res.json(result);
 	} catch (error) {
-		next(error);
+		return next(error);
 	}
 });
 

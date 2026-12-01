@@ -50,8 +50,25 @@ class GoogleSearchAdapter extends SearchProvider {
 				throw err;
 			}
 
-			const data = await response.json();
-			const results = (data?.items || [])
+			let data;
+			try {
+				data = await response.json();
+			} catch {
+				const err = new Error("Google Search returned invalid JSON response.");
+				err.statusCode = 502;
+				throw err;
+			}
+			const hasValidShape =
+				data &&
+				typeof data === "object" &&
+				(Array.isArray(data.items) ||
+					(data.searchInformation && typeof data.searchInformation === "object"));
+			if (!hasValidShape) {
+				const err = new Error("Google Search returned an unexpected payload structure.");
+				err.statusCode = 502;
+				throw err;
+			}
+			const results = (data.items || [])
 				.map((item, idx) =>
 					normalizeSearchResult(
 						{

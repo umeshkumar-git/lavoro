@@ -4,7 +4,7 @@
  * tool execution pills, and XSS-safe DOM-based markdown rendering.
  */
 
-import { API_URL, SESSION_ID, apiGet, getAccessToken } from "./api.js";
+import { apiFetch, apiGet } from "./api.js";
 import { getUserProfile } from "./auth.js";
 import { plannerData } from "./tasks.js";
 
@@ -418,21 +418,27 @@ function renderSearchProgress(messageElement, payload = {}) {
 	const tray = messageElement?.querySelector(".search-progress-tray");
 	if (!tray) return;
 
+	const isSearchError = Boolean(payload.isError || payload.stage === "error");
 	const queries = Array.isArray(payload.queries) ? payload.queries : [];
-	const box = el("div", "search-progress-box", null, [
-		el("div", "search-progress-status", null, [
-			el("span", "pill-sparkle", "🌐"),
-			el("span", null, payload.message || "Searching the web..."),
-		]),
-		queries.length
-			? el(
-					"div",
-					"search-query-chips",
-					null,
-					queries.map((q) => el("span", "search-query-chip", q)),
-				)
-			: null,
-	]);
+	const box = el(
+		"div",
+		`search-progress-box${isSearchError ? " error-state" : ""}`,
+		null,
+		[
+			el("div", "search-progress-status", null, [
+				el("span", "pill-sparkle", isSearchError ? "⚠️" : "🌐"),
+				el("span", null, payload.message || "Searching the web..."),
+			]),
+			queries.length
+				? el(
+						"div",
+						"search-query-chips",
+						null,
+						queries.map((q) => el("span", "search-query-chip", q)),
+					)
+				: null,
+		],
+	);
 	tray.replaceChildren(box);
 }
 
@@ -723,13 +729,6 @@ export async function sendMessage(promptOverride, callbacks = {}) {
 	chatState.abortController = new AbortController();
 
 	try {
-		const headers = {
-			"Content-Type": "application/json",
-			"X-Session-Id": SESSION_ID,
-		};
-		const token = getAccessToken();
-		if (token) headers.Authorization = `Bearer ${token}`;
-
 		const requestPayload = {
 			message: prompt,
 			mode: chatState.mode,
@@ -745,14 +744,43 @@ export async function sendMessage(promptOverride, callbacks = {}) {
 			requestPayload.conversationId = chatState.activeConversationId;
 		}
 
-		const res = await fetch(`${API_URL}/api/chat/stream`, {
+		const res = await apiFetch("/api/chat/stream", {
 			method: "POST",
-			headers,
+			headers: {
+				"Content-Type": "application/json",
+				Accept: "text/event-stream",
+			},
 			body: JSON.stringify(requestPayload),
 			signal: chatState.abortController.signal,
 		});
 
-		if (!res.ok || !res.body) throw new Error("Streaming connection failed.");
+		if (!res.ok || !res.body) {
+			let errorMessage = `Streaming connection failed (HTTP ${res.status}).`;
+			try {
+				const errBody = await res.json();
+				if (errBody?.message || errBody?.error) {
+					errorMessage = errBody.message || errBody.error;
+				}
+			} catch {
+				/* non-JSON error body */
+			}
+			// Never silently recover across 403 ownership denial; only clear genuinely missing local conversation ID
+			if (
+				res.status === 404 &&
+				chatState.activeConversationId &&
+				/conversation not found/i.test(errorMessage)
+			) {
+				chatState.activeConversationId = null;
+				if (typeof localStorage !== "undefined") {
+					localStorage.removeItem("lavoro-active-conversation-id");
+				}
+				errorMessage =
+					"Your previous conversation no longer exists. Click Retry to start a new thread.";
+			}
+			const reqErr = new Error(errorMessage);
+			reqErr.statusCode = res.status;
+			throw reqErr;
+		}
 		await readServerStream(res.body, assistantMessage, {
 			...callbacks,
 			prompt,
@@ -768,7 +796,7 @@ export async function sendMessage(promptOverride, callbacks = {}) {
 			assistantMessage,
 			isAborted
 				? "Response generation stopped."
-				: "I encountered an issue processing that request.",
+				: err?.message || "I encountered an issue processing that request.",
 			null,
 			{ isError: !isAborted, prompt, callbacks },
 		);

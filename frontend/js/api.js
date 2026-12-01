@@ -121,24 +121,52 @@ export async function refreshAuthToken() {
 	return activeRefreshPromise;
 }
 
+export function isTokenExpiringSoon(token, bufferSeconds = 15) {
+	if (!token || typeof token !== "string") return false;
+	const parts = token.split(".");
+	if (parts.length !== 3) return false;
+	try {
+		const normalized = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+		const decoded = JSON.parse(atob(normalized));
+		if (typeof decoded?.exp !== "number") return false;
+		return decoded.exp * 1000 <= Date.now() + bufferSeconds * 1000;
+	} catch {
+		return false;
+	}
+}
+
 /**
  * Authenticated fetch wrapper that automatically attaches session and auth headers,
- * and attempts automatic token refresh if a 401 status is encountered.
+ * proactively refreshes expiring JWTs before streaming/POST calls,
+ * and retries once on HTTP 401 without losing string request bodies.
  */
 export async function apiFetch(path, options = {}) {
+	const { _isRetry = false, headers: optionHeaders = {}, ...fetchOptions } = options;
 	const headers = {
 		"X-Session-Id": SESSION_ID,
 		Accept: "application/json",
-		...(options.headers || {}),
+		...optionHeaders,
 	};
 
-	const token = getAccessToken();
+	let token = getAccessToken();
+	if (
+		token &&
+		!headers.Authorization &&
+		!_isRetry &&
+		!path.startsWith("/api/auth/") &&
+		isTokenExpiringSoon(token) &&
+		getRefreshToken()
+	) {
+		const refreshed = await refreshAuthToken();
+		if (refreshed) token = refreshed;
+	}
+
 	if (token && !headers.Authorization) {
 		headers.Authorization = `Bearer ${token}`;
 	}
 
 	let response = await fetch(`${API_URL}${path}`, {
-		...options,
+		...fetchOptions,
 		headers,
 	});
 
@@ -146,16 +174,15 @@ export async function apiFetch(path, options = {}) {
 	if (
 		response.status === 401 &&
 		getRefreshToken() &&
-		!options._isRetry &&
+		!_isRetry &&
 		!path.startsWith("/api/auth/")
 	) {
 		const newToken = await refreshAuthToken();
 		if (newToken) {
 			headers.Authorization = `Bearer ${newToken}`;
 			response = await fetch(`${API_URL}${path}`, {
-				...options,
+				...fetchOptions,
 				headers,
-				_isRetry: true,
 			});
 		}
 	}

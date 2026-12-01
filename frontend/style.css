@@ -2933,6 +2933,12 @@ a:focus-visible,
 	color: var(--text-primary);
 }
 
+.search-progress-box.error-state {
+	background-color: var(--priority-high-bg);
+	border-color: var(--priority-high);
+	color: var(--priority-high);
+}
+
 .search-progress-status {
 	display: flex;
 	align-items: center;

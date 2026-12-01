@@ -5,7 +5,7 @@
  * converts findings to workspace tasks, and exports Markdown / print-PDF.
  */
 
-import { API_URL, SESSION_ID, apiDelete, apiFetch, apiGet, apiPost, getAccessToken } from "./api.js";
+import { apiDelete, apiFetch, apiGet, apiPost } from "./api.js";
 import { renderMessageContent } from "./chat.js";
 
 export const researchState = {
@@ -179,19 +179,18 @@ export async function handleRunResearch(e, callbacks = {}) {
 	updateResearchProgress({ message: "Planning bounded research sub-questions..." });
 
 	try {
-		const headers = {
-			"Content-Type": "application/json",
-			"X-Session-Id": SESSION_ID,
-		};
-		const token = getAccessToken();
-		if (token) headers.Authorization = `Bearer ${token}`;
-
-		const res = await fetch(`${API_URL}/api/research/stream`, {
+		const res = await apiFetch("/api/research/stream", {
 			method: "POST",
-			headers,
+			headers: {
+				"Content-Type": "application/json",
+				Accept: "text/event-stream",
+			},
 			body: JSON.stringify({ objective }),
 		});
-		if (!res.ok || !res.body) throw new Error("Research request failed.");
+		if (!res.ok || !res.body) {
+			const errData = await res.json().catch(() => ({}));
+			throw new Error(errData?.message || errData?.error || "Research request failed.");
+		}
 
 		const reader = res.body.getReader();
 		const decoder = new TextDecoder();
