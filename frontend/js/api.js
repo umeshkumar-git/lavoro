@@ -193,3 +193,15 @@ export async function apiDelete(path, body) {
 	if (!res.ok) throw new Error(`Request failed with status ${res.status}`);
 	return res.json();
 }
+
+export async function apiPatch(path, body) {
+	const res = await apiFetch(path, {
+		method: "PATCH",
+		headers: {
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify(body),
+	});
+	if (!res.ok) throw new Error(`Request failed with status ${res.status}`);
+	return res.json();
+}

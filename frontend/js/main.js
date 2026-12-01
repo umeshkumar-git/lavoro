@@ -19,13 +19,29 @@ import {
 	closeModeMenu,
 	handleFileUpload,
 	loadModes,
+	renderConversationHistory,
 	resetChatSession,
 	sendMessage,
+	setChatConversationId,
 	setMode,
 	stopStreaming,
 	toggleModeMenu,
 	toggleVoiceInput,
 } from "./chat.js";
+import {
+	conversationState,
+	createConversationApi,
+	deleteConversationApi,
+	fetchConversationMessagesApi,
+	fetchConversations,
+	filterConversations,
+	formatRelativeTimestamp,
+	renameConversationApi,
+	renderSidebarConversations,
+	setActiveConversationId,
+	setDrawerOpen,
+	togglePinConversationApi,
+} from "./conversations.js";
 import {
 	handleCreateReminder,
 	handleCreateTask,
@@ -129,17 +145,25 @@ export function setView(viewName) {
 	renderCurrentView();
 }
 
-export function dispatchChatPrompt(prompt) {
-	setView("assistant");
-	sendMessage(prompt, {
+function getChatCallbacks() {
+	return {
 		showToast,
+		onConversationBound: (convId) => {
+			setActiveConversationId(convId);
+			loadConversations();
+		},
 		onToolExecuted: () => loadPlannerData().then(renderCurrentView),
 		onStreamCompleted: () => {
 			loadPlannerData().then(renderCurrentView);
 			loadDashboardMetrics();
 			loadConversations();
 		},
-	});
+	};
+}
+
+export function dispatchChatPrompt(prompt) {
+	setView("assistant");
+	sendMessage(prompt, getChatCallbacks());
 }
 
 export function renderCurrentView() {
@@ -253,10 +277,83 @@ export function renderDashboardView() {
 	}
 }
 
+function getConversationHandlers() {
+	return {
+		onSelect: (id) => openConversation(id, { switchToAssistant: true }),
+		onTogglePin: async (conv) => {
+			try {
+				await togglePinConversationApi(conv.id, !conv.isPinned);
+				refreshConversationUI();
+				showToast(conv.isPinned ? "Conversation unpinned." : "Conversation pinned.");
+			} catch {
+				showToast("Failed to update pin status.");
+			}
+		},
+		onRequestRename: (conv) => {
+			conversationState.pendingRenameId = conv.id;
+			const input = document.getElementById("renameConvInput");
+			if (input) input.value = conv.title || "";
+			openModal("renameConvModal");
+			setTimeout(() => input?.focus(), 50);
+		},
+		onRequestDelete: (conv) => {
+			conversationState.pendingDeleteId = conv.id;
+			const preview = document.getElementById("deleteConvTitlePreview");
+			if (preview) {
+				preview.textContent = `Permanently delete "${conv.title || "New Conversation"}" and all of its messages?`;
+			}
+			openModal("deleteConvModal");
+		},
+	};
+}
+
+export function refreshConversationUI() {
+	appState.conversations = conversationState.conversations;
+	renderSidebarConversations(getConversationHandlers());
+	if (appState.view === "conversations") {
+		renderConversationsView();
+	}
+}
+
+export async function openConversation(id, options = {}) {
+	if (!id) return;
+	try {
+		setActiveConversationId(id);
+		setChatConversationId(id);
+		const messages = await fetchConversationMessagesApi(id);
+		renderConversationHistory(messages, id, getChatCallbacks());
+		refreshConversationUI();
+		if (options.switchToAssistant) {
+			setView("assistant");
+		}
+		if (typeof window !== "undefined" && window.innerWidth <= 1024) {
+			setDrawerOpen(false);
+		}
+	} catch {
+		showToast("Could not load conversation messages.");
+	}
+}
+
+export async function startNewConversation() {
+	try {
+		const conv = await createConversationApi("New Conversation");
+		resetChatSession({ keepConversationId: true });
+		if (conv?.id) setChatConversationId(conv.id);
+		refreshConversationUI();
+		setView("assistant");
+		showToast("Started a new conversation.");
+	} catch {
+		setActiveConversationId(null);
+		resetChatSession();
+		refreshConversationUI();
+		setView("assistant");
+	}
+}
+
 export async function loadConversations() {
 	try {
-		const res = await apiGet("/api/conversations");
-		if (res.conversations) appState.conversations = res.conversations;
+		await fetchConversations();
+		refreshConversationUI();
 	} catch {
 		/* ignore */
 	}
@@ -265,27 +362,80 @@ export async function loadConversations() {
 export function renderConversationsView() {
 	const c = document.getElementById("conversationsListContainer");
 	if (!c) return;
-	if (!appState.conversations.length) {
+	const filterVal =
+		document.getElementById("conversationsViewSearchInput")?.value || "";
+	const list = filterConversations(conversationState.conversations, filterVal);
+
+	if (!list.length) {
 		const btnEl = el("button", "btn-secondary", "Open Assistant");
 		btnEl.onclick = () => setView("assistant");
 		c.replaceChildren(
 			el("div", "empty-state-box", null, [
-				el("p", null, "No recorded conversations yet."),
+				el(
+					"p",
+					null,
+					filterVal
+						? "No conversations match your filter."
+						: "No recorded conversations yet.",
+				),
 				btnEl,
 			]),
 		);
 		return;
 	}
+
+	const handlers = getConversationHandlers();
 	c.replaceChildren(
-		...appState.conversations.map((m) =>
-			el("div", "conversation-card", null, [
-				el("div", null, null, [
-					el("strong", null, m.role === "user" ? "You" : "Lavoro AI"),
-					el("span", null, ` · Mode: ${m.mode || "assistant"}`),
+		...list.map((conv) => {
+			const openBtn = el("button", "btn-secondary btn-xs", "Open");
+			openBtn.type = "button";
+			openBtn.setAttribute("aria-label", `Open conversation ${conv.title}`);
+			openBtn.onclick = () => handlers.onSelect(conv.id);
+
+			const pinBtn = el(
+				"button",
+				"btn-secondary btn-xs",
+				conv.isPinned ? "Unpin" : "Pin",
+			);
+			pinBtn.type = "button";
+			pinBtn.setAttribute(
+				"aria-label",
+				conv.isPinned ? `Unpin ${conv.title}` : `Pin ${conv.title}`,
+			);
+			pinBtn.onclick = () => handlers.onTogglePin(conv);
+
+			const renameBtn = el("button", "btn-secondary btn-xs", "Rename");
+			renameBtn.type = "button";
+			renameBtn.setAttribute("aria-label", `Rename ${conv.title}`);
+			renameBtn.onclick = () => handlers.onRequestRename(conv);
+
+			const deleteBtn = el("button", "btn-danger btn-xs", "Delete");
+			deleteBtn.type = "button";
+			deleteBtn.setAttribute("aria-label", `Delete ${conv.title}`);
+			deleteBtn.onclick = () => handlers.onRequestDelete(conv);
+
+			const titleRow = el("div", "conversation-card-header", null, [
+				el("div", "conversation-card-title-wrap", null, [
+					conv.isPinned ? el("span", "conv-pin-badge", "★ Pinned") : null,
+					el("strong", null, conv.title || "New Conversation"),
 				]),
-				el("div", null, m.content),
-			]),
-		),
+				el(
+					"span",
+					"conv-card-time",
+					formatRelativeTimestamp(conv.updatedAt || conv.createdAt),
+				),
+			]);
+
+			return el("div", "conversation-card", null, [
+				titleRow,
+				el("div", "conversation-card-actions", null, [
+					openBtn,
+					pinBtn,
+					renameBtn,
+					deleteBtn,
+				]),
+			]);
+		}),
 	);
 }
 
@@ -424,18 +574,70 @@ function bindGlobalEvents() {
 	on("closeSettingsBtn", "click", () => closeModal("settingsModal"));
 	on("addDocBtn", "click", () => openModal("docModal"));
 	on("closeDocBtn", "click", () => closeModal("docModal"));
+	on("closeRenameConvBtn", "click", () => closeModal("renameConvModal"));
+	on("cancelRenameConvBtn", "click", () => closeModal("renameConvModal"));
+	on("closeDeleteConvBtn", "click", () => closeModal("deleteConvModal"));
+	on("cancelDeleteConvBtn", "click", () => closeModal("deleteConvModal"));
 	on("brandLogoBtn", "click", () => setView("assistant"));
 	on("themeToggleBtn", "click", toggleTheme);
 	on("stopBtn", "click", stopStreaming);
-	on("newChatHeaderBtn", "click", resetChatSession);
-	on("resetChatFromHistoryBtn", "click", resetChatSession);
+	on("newChatHeaderBtn", "click", startNewConversation);
+	on("sidebarNewChatBtn", "click", startNewConversation);
+	on("resetChatFromHistoryBtn", "click", startNewConversation);
+	on("toggleChatSidebarBtn", "click", () => {
+		if (appState.view !== "assistant") setView("assistant");
+		setDrawerOpen(!conversationState.drawerOpen);
+	});
+	on("mobileMenuTrigger", "click", () => {
+		if (appState.view !== "assistant") setView("assistant");
+		setDrawerOpen(!conversationState.drawerOpen);
+	});
+	on("closeChatSidebarBtn", "click", () => setDrawerOpen(false));
+	on("drawerBackdrop", "click", () => setDrawerOpen(false));
+	on("conversationSearchInput", "input", (e) => {
+		conversationState.searchQuery = e.target.value || "";
+		renderSidebarConversations(getConversationHandlers());
+	});
+	on("conversationsViewSearchInput", "input", () => renderConversationsView());
+
+	on("renameConvForm", "submit", async (e) => {
+		e.preventDefault();
+		const id = conversationState.pendingRenameId;
+		const title = document.getElementById("renameConvInput")?.value?.trim();
+		if (!id || !title) return;
+		try {
+			await renameConversationApi(id, title);
+			closeModal("renameConvModal");
+			refreshConversationUI();
+			showToast("Conversation renamed.");
+		} catch {
+			showToast("Could not rename conversation.");
+		}
+	});
+
+	on("confirmDeleteConvBtn", "click", async () => {
+		const id = conversationState.pendingDeleteId;
+		if (!id) return;
+		const wasActive = id === conversationState.activeConversationId;
+		try {
+			await deleteConversationApi(id);
+			closeModal("deleteConvModal");
+			if (wasActive) resetChatSession();
+			refreshConversationUI();
+			showToast("Conversation deleted.");
+		} catch {
+			showToast("Could not delete conversation.");
+		}
+	});
+
 	on("voiceBtn", "click", () => toggleVoiceInput(showToast));
 	on("quickAddTaskBtn", "click", () =>
 		document.getElementById("taskTitleInput")?.focus(),
 	);
-	on("demoLoginBtn", "click", () =>
-		handleDemoLogin(showToast, () => closeModal("settingsModal")),
-	);
+	on("demoLoginBtn", "click", async () => {
+		await handleDemoLogin(showToast, () => closeModal("settingsModal"));
+		await loadConversations();
+	});
 	on("logoutBtn", "click", handleResetSession);
 	on("clearKnowledgeSearchBtn", "click", clearKnowledgeSearch);
 
@@ -460,15 +662,7 @@ function bindGlobalEvents() {
 
 	on("chatForm", "submit", (e) => {
 		e.preventDefault();
-		sendMessage(null, {
-			showToast,
-			onToolExecuted: () => loadPlannerData().then(renderCurrentView),
-			onStreamCompleted: () => {
-				loadPlannerData().then(renderCurrentView);
-				loadDashboardMetrics();
-				loadConversations();
-			},
-		});
+		sendMessage(null, getChatCallbacks());
 	});
 	on("inlineTaskForm", "submit", (e) =>
 		handleCreateTask(e, { showToast, onDataChanged: loadDashboardMetrics }),
@@ -491,6 +685,9 @@ function bindGlobalEvents() {
 				.querySelectorAll(".modal-backdrop:not([hidden])")
 				.forEach((m) => closeModal(m.id));
 			closeModeMenu();
+			if (conversationState.drawerOpen && window.innerWidth <= 1024) {
+				setDrawerOpen(false);
+			}
 		}
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
 			e.preventDefault();
@@ -558,9 +755,9 @@ function bindGlobalEvents() {
 
 async function initApp() {
 	applyTheme(appState.theme);
+	bindGlobalEvents();
 	await initAuth();
 	updateGreetingHeading();
-	bindGlobalEvents();
 
 	await Promise.allSettled([
 		loadHealth(),
@@ -570,6 +767,17 @@ async function initApp() {
 		loadDashboardMetrics(),
 		loadConversations(),
 	]);
+
+	if (
+		conversationState.activeConversationId &&
+		conversationState.conversations.some(
+			(c) => c.id === conversationState.activeConversationId,
+		)
+	) {
+		await openConversation(conversationState.activeConversationId, {
+			switchToAssistant: false,
+		});
+	}
 
 	renderCurrentView();
 	document.getElementById("userInput")?.focus();

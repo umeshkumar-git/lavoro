@@ -124,6 +124,7 @@ export async function handleDemoLogin(showToast, closeModal) {
 export function handleResetSession() {
 	clearTokens();
 	localStorage.removeItem("lavoroSessionId");
+	localStorage.removeItem("lavoro-active-conversation-id");
 	location.reload();
 }
 

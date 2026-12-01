@@ -86,3 +86,44 @@ This document tracks phase-by-phase implementation progress, code reviews, autom
 ### Next Phase:
 - **Phase 2: Modern Conversational Interface (Module A)** (ChatGPT-style multi-conversation sidebar, chronological grouping, search, rename/pin/delete modals, message actions, streaming controls, and follow-up chips).
 
+---
+
+## Phase 2: Modern Conversational Interface (Module A)
+
+**Implementation status:** Completed  
+**Date:** December 1, 2026  
+**Git Branch:** `feat/phase-2-chat-ui`  
+
+### Files Created:
+- `frontend/js/conversations.js` (Multi-conversation drawer controller, chronological grouping `Pinned`/`Today`/`Yesterday`/`Previous 7 Days`/`Older`, search filtering, CRUD helpers, responsive toggle state).
+- `tests/unit/conversationsUi.test.js` (Unit tests covering date grouping, search filtering, message actions, error retry button, timestamps, and follow-up chips).
+- `tests/e2e/chat.spec.js` (Real browser Playwright E2E lifecycle: create chats, search, rename via modal, pin, persist across reload, delete with confirmation, dark theme toggle, mobile drawer viewport, and axe-core WCAG compliance).
+
+### Files Modified:
+- `frontend/index.html` (Added `#toggleChatSidebarBtn`, collapsible `#chatHistoryDrawer`, `#followUpBar`, `#renameConvModal`, `#deleteConvModal`, and `#conversationsViewSearchInput`).
+- `frontend/js/api.js` (Added `apiPatch` helper for `PATCH /api/conversations/:id`).
+- `frontend/js/chat.js` (Added `conversationId` stream binding, `renderConversationHistory`, inline user message Edit & Resend, Copy/Regenerate/👍/👎/Retry message action buttons, timestamps, and contextual `#followUpBar` suggestions).
+- `frontend/js/main.js` (Wired multi-conversation drawer, modals, reload persistence, mobile trigger, and upgraded `#viewConversations` cards).
+- `frontend/js/auth.js` (Cleared active conversation ID on session reset).
+- `frontend/style.css` (Styled collapsible drawer, mobile/tablet overlay, action bars, inline editor, follow-up chips, danger buttons, opaque modal entry animation, and instant dark/light header switching).
+- `backend/src/app.js` (Updated CORS allowed methods to include `PUT`, `PATCH`, `DELETE`; raised configurable `API_RATE_LIMIT_MAX` default to 300/min while preserving strict auth/AI rate limits).
+- `.env.example` & `package.json` (Added `API_RATE_LIMIT_MAX`, registered `frontend/js/conversations.js` in `typecheck` and `build`).
+
+### Code Review & Bugs Fixed:
+- Fixed opaque modal contrast animation artifact (`modalSlide` `opacity: 0 -> 1`) caught by `axe-core`.
+- Removed conflicting `aria-label` on `.conv-select-btn` so button accessible names match visible text (WCAG 2.5.3).
+- Raised general `/api` rate limiter default from 60 to 300 req/min (`API_RATE_LIMIT_MAX`) so multi-view page loads and E2E flows do not falsely trigger HTTP 429 on `/api/auth/login`.
+
+### Testing Verification Gate:
+| Test Suite | Command | Total | Passed | Failed | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **In-Process Tests** | `npm test` | 120 | 120 | 0 | **PASS** |
+| **Line Coverage** | `npm run test:coverage` | 5,640 lines | 4,777 (84.69%) | 0 | **PASS** |
+| **Linter** | `npm run lint` | - | 0 errors | 0 warnings | **PASS** |
+| **Typecheck & Build** | `npm run typecheck && npm run build` | - | Valid | 0 errors | **PASS** |
+| **Playwright E2E** | `npx playwright test` | 8 | 8 | 0 | **PASS** |
+
+### Next Phase:
+- **Phase 3: Real-Time Web Search Engine & Citations (Module B)** (Search provider abstraction, Tavily/Brave/Google Programmable Search/Mock adapters, SSRF-hardened page fetcher, domain ranking/dedup, citation builder, inline `[1]` pills and expandable source cards).
+
+

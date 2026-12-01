@@ -13,6 +13,8 @@ const chatState = {
 	abortController: null,
 	attachments: [],
 	hasStartedChat: false,
+	activeConversationId: null,
+	lastFailedPrompt: null,
 	mode: "assistant",
 	modes: {
 		assistant: {
@@ -175,46 +177,276 @@ function buildAssistantContext() {
 	};
 }
 
+export function setChatConversationId(conversationId) {
+	chatState.activeConversationId = conversationId || null;
+}
+
+function formatMessageTime(isoOrDate) {
+	const d = isoOrDate ? new Date(isoOrDate) : new Date();
+	if (Number.isNaN(d.getTime())) return "";
+	return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function findPrecedingUserPrompt(assistantArticle) {
+	let prev = assistantArticle?.previousElementSibling;
+	while (prev) {
+		if (prev.classList?.contains("user") && prev.dataset?.raw) {
+			return prev.dataset.raw;
+		}
+		prev = prev.previousElementSibling;
+	}
+	return null;
+}
+
+export function hideFollowUpSuggestions() {
+	const bar = document.getElementById("followUpBar");
+	if (bar) {
+		bar.hidden = true;
+		bar.replaceChildren();
+	}
+}
+
+export function renderFollowUpSuggestions(mode = "assistant", onSelect) {
+	const bar = document.getElementById("followUpBar");
+	if (!bar) return;
+
+	const suggestionsByMode = {
+		assistant: [
+			"Summarize key action items",
+			"Turn this into tasks for today",
+			"Give me a quick 3-bullet recap",
+		],
+		briefing: [
+			"What should I tackle first?",
+			"Draft replies to my urgent emails",
+			"Build a time-blocked schedule",
+		],
+		planner: [
+			"Adjust schedule for a 30m break",
+			"Highlight my top 3 deep-work tasks",
+			"Export plan summary",
+		],
+		tasks: [
+			"Break down the highest-priority task",
+			"Estimate time needed for each task",
+			"Create a focus plan for these",
+		],
+		email: [
+			"Make the reply more concise",
+			"List follow-up tasks from these emails",
+		],
+		summary: [
+			"What should carry over to tomorrow?",
+			"Identify productivity bottlenecks",
+		],
+	};
+
+	const prompts = suggestionsByMode[mode] || suggestionsByMode.assistant;
+	bar.replaceChildren(
+		...prompts.map((text) =>
+			btn("followup-chip", text, `Ask: ${text}`, () => {
+				hideFollowUpSuggestions();
+				onSelect?.(text);
+			}),
+		),
+	);
+	bar.hidden = false;
+}
+
+function startInlineUserEdit(article, callbacks = {}) {
+	const bubble = article.querySelector(".message-bubble");
+	const contentEl = article.querySelector(".message-content");
+	const actionsEl = article.querySelector(".message-actions");
+	if (!bubble || !contentEl || bubble.querySelector(".inline-edit-box")) return;
+
+	const rawText = article.dataset.raw || contentEl.textContent || "";
+	contentEl.hidden = true;
+	if (actionsEl) actionsEl.hidden = true;
+
+	const textarea = document.createElement("textarea");
+	textarea.className = "inline-edit-textarea";
+	textarea.value = rawText;
+	textarea.rows = 3;
+	textarea.setAttribute("aria-label", "Edit your message");
+
+	const cancelBtn = btn("btn-secondary btn-xs", "Cancel", "Cancel edit", () => {
+		editWrap.remove();
+		contentEl.hidden = false;
+		if (actionsEl) actionsEl.hidden = false;
+	});
+
+	const resendBtn = btn("btn-primary btn-xs", "Save & Resend", "Save and resend edited message", () => {
+		const updated = textarea.value.trim();
+		if (!updated) return;
+		editWrap.remove();
+		contentEl.hidden = false;
+		if (actionsEl) actionsEl.hidden = false;
+		sendMessage(updated, callbacks);
+	});
+
+	const editWrap = el("div", "inline-edit-box", null, [
+		textarea,
+		el("div", "inline-edit-actions", null, [cancelBtn, resendBtn]),
+	]);
+	bubble.appendChild(editWrap);
+	textarea.focus();
+}
+
+function buildMessageActions(role, article, options = {}) {
+	const callbacks = options.callbacks || {};
+	if (role === "user") {
+		const editBtn = btn(
+			"msg-action-btn",
+			"Edit",
+			"Edit and resend message",
+			() => startInlineUserEdit(article, callbacks),
+			"Edit and resend message",
+		);
+		return el("div", "message-actions user-actions", null, [editBtn]);
+	}
+
+	const copyBtn = btn(
+		"msg-action-btn",
+		"Copy",
+		"Copy response",
+		async () => {
+			try {
+				await navigator.clipboard?.writeText(article.dataset.raw || "");
+				copyBtn.textContent = "Copied";
+				setTimeout(() => {
+					copyBtn.textContent = "Copy";
+				}, 1500);
+			} catch {
+				callbacks.showToast?.("Clipboard unavailable.");
+			}
+		},
+		"Copy response",
+	);
+
+	const regenBtn = btn(
+		"msg-action-btn",
+		"Regenerate",
+		"Regenerate response",
+		() => {
+			const prompt = options.prompt || findPrecedingUserPrompt(article);
+			if (prompt && !chatState.isSending) {
+				sendMessage(prompt, callbacks);
+			}
+		},
+		"Regenerate response",
+	);
+
+	const upBtn = btn(
+		"msg-action-btn msg-feedback-btn",
+		"👍",
+		"Helpful response",
+		() => {
+			const active = upBtn.getAttribute("aria-pressed") === "true";
+			upBtn.setAttribute("aria-pressed", active ? "false" : "true");
+			upBtn.classList.toggle("active", !active);
+			if (!active) {
+				downBtn.setAttribute("aria-pressed", "false");
+				downBtn.classList.remove("active");
+				callbacks.showToast?.("Thanks for the feedback.");
+			}
+		},
+		"Mark response helpful",
+	);
+	upBtn.setAttribute("aria-pressed", "false");
+
+	const downBtn = btn(
+		"msg-action-btn msg-feedback-btn",
+		"👎",
+		"Needs improvement",
+		() => {
+			const active = downBtn.getAttribute("aria-pressed") === "true";
+			downBtn.setAttribute("aria-pressed", active ? "false" : "true");
+			downBtn.classList.toggle("active", !active);
+			if (!active) {
+				upBtn.setAttribute("aria-pressed", "false");
+				upBtn.classList.remove("active");
+				callbacks.showToast?.("Feedback recorded.");
+			}
+		},
+		"Mark response unhelpful",
+	);
+	downBtn.setAttribute("aria-pressed", "false");
+
+	const buttons = [copyBtn, regenBtn, upBtn, downBtn];
+	if (options.isError) {
+		const retryBtn = btn(
+			"msg-action-btn msg-retry-btn",
+			"Retry",
+			"Retry failed request",
+			() => {
+				const retryPrompt =
+					options.prompt || chatState.lastFailedPrompt || findPrecedingUserPrompt(article);
+				if (retryPrompt && !chatState.isSending) {
+					sendMessage(retryPrompt, callbacks);
+				}
+			},
+			"Retry failed request",
+		);
+		buttons.unshift(retryBtn);
+	}
+
+	return el("div", "message-actions", null, buttons);
+}
+
 export function addMessage(content, role, options = {}) {
 	const messages = document.getElementById("chatMessages");
 	if (!messages) return null;
 	const isUser = role === "user";
+	const timeLabel = formatMessageTime(options.createdAt);
+
+	const article = el(
+		"article",
+		`message ${role}${options.streaming ? " streaming" : ""}${options.isError ? " error-state" : ""}`,
+	);
+	article.dataset.raw = content || "";
+
 	const bubble = isUser
-		? el("div", "message-bubble", null, [renderMessageContent(content || "", "user")])
+		? el("div", "message-bubble", null, [
+				renderMessageContent(content || "", "user"),
+				el("div", "user-msg-footer", null, [
+					timeLabel ? el("span", "msg-timestamp", timeLabel) : null,
+					buildMessageActions("user", article, options),
+				]),
+			])
 		: el("div", "message-bubble", null, [
 				el("div", "message-meta", null, [
 					el("span", "assistant-mark-small"),
 					el("strong", null, "Lavoro"),
 					el("span", "model-tag", options.model || "assistant"),
+					timeLabel ? el("span", "msg-timestamp", timeLabel) : null,
 				]),
 				el("div", "tool-activity-tray"),
 				options.streaming
 					? el("div", "message-content", null, [renderThinking()])
 					: renderMessageContent(content || "", "assistant"),
+				options.streaming ? null : buildMessageActions("assistant", article, options),
 			]);
 
-	const article = el(
-		"article",
-		`message ${role}${options.streaming ? " streaming" : ""}`,
-		null,
-		[bubble],
-	);
-	article.dataset.raw = content || "";
+	article.appendChild(bubble);
 	messages.appendChild(article);
 	scrollChatToBottom();
 	return article;
 }
 
-export function updateMessage(message, content, model) {
-	updateMessageWithTools(message, null, content, model);
+export function updateMessage(message, content, model, options = {}) {
+	updateMessageWithTools(message, null, content, model, options);
 }
 
-export function updateMessageWithTools(message, toolItems = null, content, model) {
+export function updateMessageWithTools(message, toolItems = null, content, model, options = {}) {
 	if (!message) return;
 	message.dataset.raw = content || "";
+	if (options.isError) message.classList.add("error-state");
+	else message.classList.remove("error-state");
+
 	const meta = message.querySelector(".message-meta .model-tag");
 	const tray = message.querySelector(".tool-activity-tray");
 	const contentDiv = message.querySelector(".message-content");
+	const bubble = message.querySelector(".message-bubble");
 
 	if (meta && model) meta.textContent = model;
 	if (tray && toolItems) {
@@ -234,6 +466,12 @@ export function updateMessageWithTools(message, toolItems = null, content, model
 		} else {
 			contentDiv.replaceChildren(renderThinking());
 		}
+	}
+	if (bubble && !message.classList.contains("streaming")) {
+		const existingActions = bubble.querySelector(".message-actions");
+		const freshActions = buildMessageActions("assistant", message, options);
+		if (existingActions) existingActions.replaceWith(freshActions);
+		else bubble.appendChild(freshActions);
 	}
 	scrollChatToBottom();
 }
@@ -256,8 +494,13 @@ export function stopStreaming() {
 	setSendingState(false);
 }
 
-export function resetChatSession() {
+export function resetChatSession(options = {}) {
 	stopStreaming();
+	hideFollowUpSuggestions();
+	if (!options.keepConversationId) {
+		chatState.activeConversationId = null;
+	}
+	chatState.lastFailedPrompt = null;
 	const messages = document.getElementById("chatMessages");
 	if (messages) messages.replaceChildren();
 	chatState.hasStartedChat = false;
@@ -275,6 +518,38 @@ export function resetChatSession() {
 	}
 }
 
+export function renderConversationHistory(messages = [], conversationId = null, callbacks = {}) {
+	stopStreaming();
+	hideFollowUpSuggestions();
+	chatState.activeConversationId = conversationId || null;
+	const list = document.getElementById("chatMessages");
+	if (!list) return;
+	list.replaceChildren();
+
+	const hero = document.getElementById("assistantHero");
+	const thread = document.getElementById("chatThreadContainer");
+
+	if (!messages.length) {
+		chatState.hasStartedChat = false;
+		if (hero) hero.hidden = false;
+		if (thread) thread.hidden = true;
+		return;
+	}
+
+	chatState.hasStartedChat = true;
+	if (hero) hero.hidden = true;
+	if (thread) thread.hidden = false;
+
+	for (const msg of messages) {
+		addMessage(msg.content, msg.role, {
+			createdAt: msg.createdAt,
+			model: msg.metadata?.model || msg.mode || "assistant",
+			callbacks,
+		});
+	}
+	scrollChatToBottom();
+}
+
 export async function sendMessage(promptOverride, callbacks = {}) {
 	const input = document.getElementById("userInput");
 	const prompt = promptOverride || input?.value?.trim();
@@ -284,6 +559,7 @@ export async function sendMessage(promptOverride, callbacks = {}) {
 		input.value = "";
 		autoGrowTextarea();
 	}
+	hideFollowUpSuggestions();
 	const hero = document.getElementById("assistantHero");
 	if (hero) hero.hidden = true;
 	const thread = document.getElementById("chatThreadContainer");
@@ -291,11 +567,13 @@ export async function sendMessage(promptOverride, callbacks = {}) {
 	const emptyState = document.getElementById("assistantEmptyState");
 	if (emptyState) emptyState.hidden = true;
 	chatState.hasStartedChat = true;
+	chatState.lastFailedPrompt = null;
 
-	addMessage(prompt, "user");
+	addMessage(prompt, "user", { callbacks });
 	const assistantMessage = addMessage("", "assistant", {
 		streaming: true,
 		model: "gemini-3-flash-preview",
+		callbacks,
 	});
 	setSendingState(true);
 	chatState.abortController = new AbortController();
@@ -308,31 +586,44 @@ export async function sendMessage(promptOverride, callbacks = {}) {
 		const token = getAccessToken();
 		if (token) headers.Authorization = `Bearer ${token}`;
 
+		const requestPayload = {
+			message: prompt,
+			mode: chatState.mode,
+			attachments: chatState.attachments,
+			includeProject:
+				document.getElementById("includeProject")?.checked || false,
+			assistantContext: buildAssistantContext(),
+		};
+		if (chatState.activeConversationId) {
+			requestPayload.conversationId = chatState.activeConversationId;
+		}
+
 		const res = await fetch(`${API_URL}/api/chat/stream`, {
 			method: "POST",
 			headers,
-			body: JSON.stringify({
-				message: prompt,
-				mode: chatState.mode,
-				attachments: chatState.attachments,
-				includeProject:
-					document.getElementById("includeProject")?.checked || false,
-				assistantContext: buildAssistantContext(),
-			}),
+			body: JSON.stringify(requestPayload),
 			signal: chatState.abortController.signal,
 		});
 
 		if (!res.ok || !res.body) throw new Error("Streaming connection failed.");
-		await readServerStream(res.body, assistantMessage, callbacks);
+		await readServerStream(res.body, assistantMessage, {
+			...callbacks,
+			prompt,
+		});
 		chatState.attachments = [];
 		renderAttachmentTray();
 		callbacks.onStreamCompleted?.();
 	} catch (err) {
+		const isAborted = err?.name === "AbortError";
+		if (!isAborted) chatState.lastFailedPrompt = prompt;
+		assistantMessage?.classList.remove("streaming");
 		updateMessage(
 			assistantMessage,
-			err?.name === "AbortError"
+			isAborted
 				? "Response generation stopped."
 				: "I encountered an issue processing that request.",
+			null,
+			{ isError: !isAborted, prompt, callbacks },
 		);
 	} finally {
 		assistantMessage?.classList.remove("streaming");
@@ -381,7 +672,10 @@ async function readServerStream(body, messageElement, callbacks = {}) {
 				continue;
 			}
 
-			if (eventType === "tool" || payload.type === "tool") {
+			if (eventType === "conversation" && payload.conversationId) {
+				chatState.activeConversationId = payload.conversationId;
+				callbacks.onConversationBound?.(payload.conversationId);
+			} else if (eventType === "tool" || payload.type === "tool") {
 				const humanMsg = formatToolExecutionMessage(
 					payload.tool,
 					payload.message,
@@ -412,9 +706,13 @@ async function readServerStream(body, messageElement, callbacks = {}) {
 				}
 				scrollChatToBottom();
 			} else if (eventType === "error" || payload.type === "error") {
+				chatState.lastFailedPrompt = callbacks.prompt || null;
+				messageElement.classList.remove("streaming");
 				updateMessage(
 					messageElement,
 					payload.error || payload.message || "An error occurred with this request.",
+					null,
+					{ isError: true, prompt: callbacks.prompt, callbacks },
 				);
 			} else if (eventType === "done" || payload.type === "done") {
 				messageElement.classList.remove("streaming");
@@ -423,16 +721,34 @@ async function readServerStream(body, messageElement, callbacks = {}) {
 	}
 
 	// Re-render sanitized markdown once the stream completes
+	messageElement.classList.remove("streaming");
 	if (fullText.trim()) {
+		messageElement.dataset.raw = fullText;
 		const rendered = renderMessageContent(fullText, "assistant");
 		const currentContent = messageElement.querySelector(".message-content");
 		if (currentContent) {
 			currentContent.replaceWith(rendered);
 		}
-	} else if (!toolItems.length) {
-		updateMessage(messageElement, "I didn't receive a response. Please try again.");
+		const bubble = messageElement.querySelector(".message-bubble");
+		if (bubble && !bubble.querySelector(".message-actions")) {
+			bubble.appendChild(
+				buildMessageActions("assistant", messageElement, {
+					prompt: callbacks.prompt,
+					callbacks,
+				}),
+			);
+		}
+		renderFollowUpSuggestions(chatState.mode, (followPrompt) =>
+			sendMessage(followPrompt, callbacks),
+		);
+	} else if (!toolItems.length && !messageElement.classList.contains("error-state")) {
+		updateMessage(
+			messageElement,
+			"I didn't receive a response. Please try again.",
+			null,
+			{ isError: true, prompt: callbacks.prompt, callbacks },
+		);
 	}
-	messageElement.classList.remove("streaming");
 }
 
 export function renderAttachmentTray() {

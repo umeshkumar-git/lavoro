@@ -132,14 +132,17 @@ app.use(
 
 			return callback(new Error("Origin is not allowed by CORS."));
 		},
-		methods: ["GET", "POST", "OPTIONS"],
+		methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 		allowedHeaders: ["Content-Type", "X-Session-Id", "Authorization"],
 	}),
 );
 app.use(express.json({ limit: "1mb" }));
 
 if (!process.env.BENCHMARK_MODE) {
-	app.use("/api", createRateLimiter({ windowMs: 60_000, max: 60 }));
+	const apiMax = process.env.API_RATE_LIMIT_MAX
+		? Number(process.env.API_RATE_LIMIT_MAX)
+		: 300;
+	app.use("/api", createRateLimiter({ windowMs: 60_000, max: apiMax }));
 }
 app.use("/api", apiRoutes);
 app.use(express.static(frontendDir));

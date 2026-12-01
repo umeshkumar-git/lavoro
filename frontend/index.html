@@ -414,6 +414,27 @@
 								<line x1="3" y1="18" x2="21" y2="18" />
 							</svg>
 						</button>
+						<button
+							class="header-icon-btn"
+							id="toggleChatSidebarBtn"
+							type="button"
+							title="Toggle conversation history"
+							aria-label="Toggle conversation sidebar"
+							aria-expanded="false"
+							aria-controls="chatHistoryDrawer"
+						>
+							<svg
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+							>
+								<rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+								<line x1="9" y1="3" x2="9" y2="21" />
+							</svg>
+						</button>
 						<div class="view-breadcrumb">
 							<span class="breadcrumb-app">Lavoro</span>
 							<span class="breadcrumb-slash">/</span>
@@ -510,59 +531,121 @@
 						id="viewAssistant"
 						aria-label="AI Assistant"
 					>
-						<!-- WELCOME HERO STATE -->
-						<div class="assistant-welcome-hero" id="assistantHero">
+						<div class="assistant-shell">
 							<div
-								class="lavoro-orb-wrap"
-								id="lavoroOrb"
-								title="Lavoro AI Presence"
-							>
-								<div class="lavoro-orb">
-									<div class="orb-inner"></div>
-									<div class="orb-pulse"></div>
-								</div>
-							</div>
-
-							<div class="hero-typography">
-								<h1 class="hero-title" id="greetingHeading">
-									Good evening, Umesh.
-								</h1>
-								<p class="hero-sub" id="greetingSubheading">
-									What would you like to accomplish today?
-								</p>
-							</div>
-						</div>
-
-						<!-- CHAT MESSAGES LOG (Smoothly revealed on first interaction) -->
-						<div
-							class="chat-thread-container"
-							id="chatThreadContainer"
-							hidden
-						>
-							<div
-								id="chatMessages"
-								class="chat-messages"
-								role="log"
-								aria-live="polite"
-								aria-label="Chat messages"
-							></div>
-						</div>
-
-						<!-- FLOATING / PINNED COMPOSER -->
-						<div class="composer-floating-container" id="composerSection">
-							<!-- ATTACHMENTS TRAY -->
-							<div
-								id="attachmentTray"
-								class="composer-attachment-tray"
+								id="drawerBackdrop"
+								class="drawer-backdrop"
 								hidden
 							></div>
 
-							<!-- COMPOSER CARD -->
-							<form
-								id="chatForm"
-								class="ai-composer-card"
-								autocomplete="off"
+							<!-- COLLAPSIBLE CONVERSATION HISTORY SIDEBAR -->
+							<aside
+								class="chat-history-drawer"
+								id="chatHistoryDrawer"
+								aria-label="Conversation History Sidebar"
+								hidden
 							>
+								<div class="drawer-header">
+									<button
+										class="btn-primary drawer-new-chat-btn"
+										type="button"
+										id="sidebarNewChatBtn"
+									>
+										<span>+ New Chat</span>
+									</button>
+									<button
+										class="drawer-close-btn"
+										type="button"
+										id="closeChatSidebarBtn"
+										aria-label="Close conversation sidebar"
+									>
+										✕
+									</button>
+								</div>
+								<div class="drawer-search-box">
+									<label class="sr-only" for="conversationSearchInput"
+										>Search conversations</label
+									>
+									<input
+										type="search"
+										id="conversationSearchInput"
+										class="drawer-search-input"
+										placeholder="Search chats..."
+										aria-label="Search conversations"
+									/>
+								</div>
+								<div
+									id="sidebarConversationsList"
+									class="drawer-list"
+									role="navigation"
+									aria-label="Saved conversations"
+								>
+									<!-- Populated by JS -->
+								</div>
+							</aside>
+
+							<div class="assistant-main-stage" id="assistantMainStage">
+								<!-- WELCOME HERO STATE -->
+								<div class="assistant-welcome-hero" id="assistantHero">
+									<div
+										class="lavoro-orb-wrap"
+										id="lavoroOrb"
+										title="Lavoro AI Presence"
+									>
+										<div class="lavoro-orb">
+											<div class="orb-inner"></div>
+											<div class="orb-pulse"></div>
+										</div>
+									</div>
+
+									<div class="hero-typography">
+										<h1 class="hero-title" id="greetingHeading">
+											Good evening, Umesh.
+										</h1>
+										<p class="hero-sub" id="greetingSubheading">
+											What would you like to accomplish today?
+										</p>
+									</div>
+								</div>
+
+								<!-- CHAT MESSAGES LOG (Smoothly revealed on first interaction) -->
+								<div
+									class="chat-thread-container"
+									id="chatThreadContainer"
+									hidden
+								>
+									<div
+										id="chatMessages"
+										class="chat-messages"
+										role="log"
+										aria-live="polite"
+										aria-label="Chat messages"
+									></div>
+								</div>
+
+								<!-- FLOATING / PINNED COMPOSER -->
+								<div class="composer-floating-container" id="composerSection">
+									<!-- SUGGESTED FOLLOW-UP CHIPS -->
+									<div
+										id="followUpBar"
+										class="followup-bar"
+										aria-label="Suggested follow-up questions"
+										hidden
+									></div>
+
+									<!-- ATTACHMENTS TRAY -->
+									<div
+										id="attachmentTray"
+										class="composer-attachment-tray"
+										hidden
+									></div>
+
+									<!-- COMPOSER CARD -->
+									<form
+										id="chatForm"
+										class="ai-composer-card"
+										autocomplete="off"
+									>
 								<label class="sr-only" for="userInput"
 									>Message Lavoro AI</label
 								>
@@ -755,6 +838,8 @@
 								>
 									<span class="pill-sparkle">🔍</span> Search knowledge
 								</button>
+							</div>
+						</div>
 							</div>
 						</div>
 					</section>
@@ -1250,26 +1335,26 @@
 								<div>
 									<h2 class="pane-title">Conversation History</h2>
 									<p class="pane-subtitle">
-										Review previous AI exchanges and sessions.
+										Browse, search, rename, pin, or resume past conversations.
 									</p>
 								</div>
 								<div class="pane-actions">
+									<label class="sr-only" for="conversationsViewSearchInput"
+										>Filter conversations</label
+									>
+									<input
+										type="search"
+										id="conversationsViewSearchInput"
+										class="inline-search-input"
+										placeholder="Filter chats..."
+										aria-label="Filter saved conversations"
+									/>
 									<button
-										class="btn-secondary"
+										class="btn-primary"
 										type="button"
 										id="resetChatFromHistoryBtn"
 									>
-										<svg
-											viewBox="0 0 24 24"
-											fill="none"
-											stroke="currentColor"
-											stroke-width="2"
-										>
-											<path
-												d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
-											/>
-										</svg>
-										<span>Clear Conversation</span>
+										<span>+ New Chat</span>
 									</button>
 								</div>
 							</div>
@@ -1539,6 +1624,117 @@
 						</button>
 					</div>
 				</form>
+			</div>
+		</div>
+
+		<!-- ============================================== -->
+		<!-- RENAME CONVERSATION MODAL -->
+		<!-- ============================================== -->
+		<div
+			class="modal-backdrop"
+			id="renameConvModal"
+			role="dialog"
+			aria-labelledby="renameConvModalTitle"
+			aria-modal="true"
+			hidden
+		>
+			<div class="modal-card modal-card-sm">
+				<div class="modal-header">
+					<h3 id="renameConvModalTitle">Rename Conversation</h3>
+					<button
+						class="modal-close-btn"
+						type="button"
+						id="closeRenameConvBtn"
+						aria-label="Close rename modal"
+					>
+						<svg
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+						>
+							<line x1="18" y1="6" x2="6" y2="18" />
+							<line x1="6" y1="6" x2="18" y2="18" />
+						</svg>
+					</button>
+				</div>
+				<form id="renameConvForm" class="modal-body settings-form">
+					<div class="form-row">
+						<label for="renameConvInput">Conversation Title</label>
+						<input
+							type="text"
+							id="renameConvInput"
+							maxlength="120"
+							placeholder="Enter conversation title..."
+							required
+						/>
+					</div>
+					<div class="form-actions modal-actions-gap">
+						<button
+							class="btn-secondary"
+							type="button"
+							id="cancelRenameConvBtn"
+						>
+							Cancel
+						</button>
+						<button class="btn-primary" type="submit">Save Title</button>
+					</div>
+				</form>
+			</div>
+		</div>
+
+		<!-- ============================================== -->
+		<!-- DELETE CONVERSATION CONFIRMATION MODAL -->
+		<!-- ============================================== -->
+		<div
+			class="modal-backdrop"
+			id="deleteConvModal"
+			role="dialog"
+			aria-labelledby="deleteConvModalTitle"
+			aria-modal="true"
+			hidden
+		>
+			<div class="modal-card modal-card-sm">
+				<div class="modal-header">
+					<h3 id="deleteConvModalTitle">Delete Conversation</h3>
+					<button
+						class="modal-close-btn"
+						type="button"
+						id="closeDeleteConvBtn"
+						aria-label="Close delete confirmation"
+					>
+						<svg
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+						>
+							<line x1="18" y1="6" x2="6" y2="18" />
+							<line x1="6" y1="6" x2="18" y2="18" />
+						</svg>
+					</button>
+				</div>
+				<div class="modal-body settings-form">
+					<p class="section-note" id="deleteConvTitlePreview">
+						Are you sure you want to permanently delete this conversation?
+					</p>
+					<div class="form-actions modal-actions-gap">
+						<button
+							class="btn-secondary"
+							type="button"
+							id="cancelDeleteConvBtn"
+						>
+							Cancel
+						</button>
+						<button
+							class="btn-danger"
+							type="button"
+							id="confirmDeleteConvBtn"
+						>
+							Delete Conversation
+						</button>
+					</div>
+				</div>
 			</div>
 		</div>
 
