@@ -41,6 +41,10 @@ const chatState = {
 			label: "Executive Summary",
 			description: "End-of-day retrospective and accomplishments.",
 		},
+		research: {
+			label: "Deep Research",
+			description: "Multi-query search, source comparison, and structured reports.",
+		},
 	},
 	voiceActive: false,
 	recognition: null,

@@ -190,6 +190,30 @@
 						<button
 							class="nav-item"
 							type="button"
+							data-view="research"
+							title="Deep Research"
+							aria-label="Deep Research"
+						>
+							<svg
+								class="nav-svg"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="1.8"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+							>
+								<circle cx="11" cy="11" r="8" />
+								<line x1="21" y1="21" x2="16.65" y2="16.65" />
+								<line x1="11" y1="8" x2="11" y2="14" />
+								<line x1="8" y1="11" x2="14" y2="11" />
+							</svg>
+							<span class="nav-tooltip">Deep Research</span>
+						</button>
+
+						<button
+							class="nav-item"
+							type="button"
 							data-view="conversations"
 							title="Conversations (7)"
 							aria-label="Conversations"
@@ -710,6 +734,13 @@
 											data-quick-mode="knowledge"
 										>
 											Knowledge
+										</button>
+										<button
+											class="composer-chip-btn"
+											type="button"
+											data-quick-mode="research"
+										>
+											Research
 										</button>
 
 										<!-- CONTEXT CHECKBOX -->
@@ -1327,6 +1358,116 @@
 								</h3>
 								<div id="knowledgeDocumentsList" class="docs-grid">
 									<!-- Populated by JS -->
+								</div>
+							</div>
+						</div>
+					</section>
+
+					<!-- ============================================== -->
+					<!-- VIEW: DEEP RESEARCH -->
+					<!-- ============================================== -->
+					<section
+						class="view-pane"
+						id="viewResearch"
+						aria-label="Deep Research"
+						hidden
+					>
+						<div class="view-content-wrapper">
+							<div class="pane-header">
+								<div>
+									<h2 class="pane-title">Deep Research Agent</h2>
+									<p class="pane-subtitle">
+										Decompose complex topics, compare sources, detect conflicts, and export cited reports.
+									</p>
+								</div>
+							</div>
+
+							<form id="researchForm" class="knowledge-search-card" autocomplete="off">
+								<div class="search-input-wrap">
+									<label class="sr-only" for="researchObjectiveInput"
+										>Research Objective</label
+									>
+									<input
+										type="text"
+										id="researchObjectiveInput"
+										placeholder="e.g. Research the latest developments in agentic AI and prepare a detailed report"
+										aria-label="Research objective"
+										required
+									/>
+									<button class="btn-primary" type="submit" id="runResearchBtn">
+										Run Research
+									</button>
+								</div>
+							</form>
+
+							<div id="researchProgressBox" class="search-progress-box" hidden>
+								<div class="search-progress-status">
+									<span class="pill-sparkle">🔬</span>
+									<span id="researchProgressMessage">Planning research...</span>
+								</div>
+							</div>
+
+							<div class="research-grid">
+								<aside class="research-sidebar-card" aria-label="Saved research reports">
+									<h3 class="section-heading-sub">Saved Reports</h3>
+									<div id="researchReportsList" class="research-history-list">
+										<!-- Populated by JS -->
+									</div>
+								</aside>
+
+								<div class="research-main-card">
+									<div id="researchEmptyState" class="empty-state-box">
+										<p>Enter a topic above to run bounded multi-query research and generate a structured, cited report.</p>
+									</div>
+
+									<div id="researchDetailPanel" hidden>
+										<div class="research-toolbar">
+											<button
+												class="btn-primary btn-xs"
+												type="button"
+												id="convertResearchTasksBtn"
+											>
+												Convert to Tasks
+											</button>
+											<button
+												class="btn-secondary btn-xs"
+												type="button"
+												id="exportResearchMdBtn"
+											>
+												Export Markdown
+											</button>
+											<button
+												class="btn-secondary btn-xs"
+												type="button"
+												id="exportResearchPdfBtn"
+											>
+												Export HTML / Print
+											</button>
+										</div>
+
+										<div id="researchReportViewer" class="research-report-viewer"></div>
+
+										<div class="research-curate-section">
+											<h3 class="section-heading-sub">Consulted Sources</h3>
+											<div id="researchSourcesManageList" class="research-sources-list"></div>
+										</div>
+
+										<form id="continueResearchForm" class="research-continue-form" autocomplete="off">
+											<label class="sr-only" for="continueResearchInput"
+												>Continue research follow-up</label
+											>
+											<input
+												type="text"
+												id="continueResearchInput"
+												placeholder="Ask a follow-up question to deepen this report..."
+												aria-label="Continue research follow-up"
+												required
+											/>
+											<button class="btn-secondary" type="submit" id="continueResearchBtn">
+												Continue Research
+											</button>
+										</form>
+									</div>
 								</div>
 							</div>
 						</div>

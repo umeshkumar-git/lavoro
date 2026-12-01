@@ -43,6 +43,14 @@ import {
 	togglePinConversationApi,
 } from "./conversations.js";
 import {
+	handleContinueResearch,
+	handleConvertResearchToTasks,
+	handleExportResearch,
+	handleRunResearch,
+	loadResearchReports,
+	renderResearchView,
+} from "./research.js";
+import {
 	handleCreateReminder,
 	handleCreateTask,
 	loadPlannerData,
@@ -135,6 +143,7 @@ export function setView(viewName) {
 		reminders: "Alerts & Reminders",
 		briefing: "Executive Morning Briefing",
 		knowledge: "Knowledge Base (RAG)",
+		research: "Deep Research Agent",
 		conversations: "Conversation History",
 		dashboard: "Productivity Metrics",
 	};
@@ -187,6 +196,14 @@ export function renderCurrentView() {
 	else if (appState.view === "planner") renderPlannerView(callbacks);
 	else if (appState.view === "briefing") renderBriefingView(callbacks);
 	else if (appState.view === "knowledge") renderKnowledgeView();
+	else if (appState.view === "research")
+		renderResearchView({
+			showToast,
+			onTasksCreated: async () => {
+				await loadPlannerData();
+				loadDashboardMetrics();
+			},
+		});
 	else if (appState.view === "conversations") renderConversationsView();
 	else if (appState.view === "dashboard") renderDashboardView();
 }
@@ -674,6 +691,33 @@ function bindGlobalEvents() {
 		}),
 	);
 	on("knowledgeSearchForm", "submit", handleKnowledgeSearch);
+	on("researchForm", "submit", (e) =>
+		handleRunResearch(e, {
+			showToast,
+			onTasksCreated: async () => {
+				await loadPlannerData();
+				loadDashboardMetrics();
+			},
+		}),
+	);
+	on("continueResearchForm", "submit", (e) =>
+		handleContinueResearch(e, { showToast }),
+	);
+	on("convertResearchTasksBtn", "click", () =>
+		handleConvertResearchToTasks({
+			showToast,
+			onTasksCreated: async () => {
+				await loadPlannerData();
+				loadDashboardMetrics();
+			},
+		}),
+	);
+	on("exportResearchMdBtn", "click", () =>
+		handleExportResearch("md", { showToast }),
+	);
+	on("exportResearchPdfBtn", "click", () =>
+		handleExportResearch("html", { showToast }),
+	);
 	on("addDocForm", "submit", handleAddDocument);
 	on("profileForm", "submit", (e) =>
 		handleSaveProfile(e, showToast, () => closeModal("settingsModal")),
@@ -766,6 +810,7 @@ async function initApp() {
 		loadModes(),
 		loadDashboardMetrics(),
 		loadConversations(),
+		loadResearchReports(),
 	]);
 
 	if (

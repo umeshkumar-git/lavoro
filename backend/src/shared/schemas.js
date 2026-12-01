@@ -119,7 +119,7 @@ const chatMessageSchema = z.object({
 		.min(1, "Message cannot be empty.")
 		.max(2000, "Message must be under 2000 characters."),
 	mode: z
-		.enum(["assistant", "briefing", "planner", "tasks", "email", "summary"])
+		.enum(["assistant", "briefing", "planner", "tasks", "email", "summary", "research"])
 		.optional(),
 	sessionId: z.string().trim().max(100).optional(),
 	conversationId: z.string().trim().max(100).optional(),
@@ -148,6 +148,29 @@ const conversationUpdateSchema = z.object({
 	isPinned: z.boolean().optional(),
 });
 
+const researchCreateSchema = z.object({
+	objective: z
+		.string({
+			required_error: "Research objective is required.",
+			invalid_type_error: "Research objective must be a string.",
+		})
+		.trim()
+		.min(3, "Research objective must be at least 3 characters.")
+		.max(1000, "Research objective must be under 1000 characters."),
+	maxIterations: z.number().int().min(1).max(4).optional(),
+	conversationId: z.string().trim().max(100).optional(),
+});
+
+const researchContinueSchema = z.object({
+	followUp: z
+		.string({
+			required_error: "Follow-up query is required.",
+		})
+		.trim()
+		.min(2, "Follow-up query must be at least 2 characters.")
+		.max(500, "Follow-up query must be under 500 characters."),
+});
+
 const dailySummarySchema = z.object({
 	tasks: z.array(z.any()).default([]),
 	notes: z.array(z.string()).default([]),
@@ -165,6 +188,8 @@ module.exports = {
 	planCreateSchema,
 	chatMessageSchema,
 	webSearchQuerySchema,
+	researchCreateSchema,
+	researchContinueSchema,
 	conversationCreateSchema,
 	conversationUpdateSchema,
 	dailySummarySchema,

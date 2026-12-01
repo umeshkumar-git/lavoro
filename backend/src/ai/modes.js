@@ -89,6 +89,21 @@ const AI_MODES = {
 		responseGuide:
 			"Summarize achievements, list remaining items, celebrate focus milestones, and provide an objective productivity assessment.",
 	},
+	research: {
+		label: "Deep Research",
+		description:
+			"Multi-query autonomous web research, source comparison, conflict detection, and structured cited reports.",
+		keywords: [
+			"deep research",
+			"research report",
+			"detailed report",
+			"research the latest",
+			"investigate thoroughly",
+			"prepare a detailed report",
+		],
+		responseGuide:
+			"Decompose the objective into bounded sub-questions, analyze multiple sources, highlight conflicting claims and limitations, and produce a cited structured report.",
+	},
 };
 
 const DEFAULT_MODE = "assistant";

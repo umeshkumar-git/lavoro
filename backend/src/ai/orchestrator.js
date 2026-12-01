@@ -9,6 +9,7 @@ const {
 	shouldUseWebSearch,
 	generateSearchQueries,
 } = require("../services/searchService");
+const { researchAgentService } = require("../services/researchAgentService");
 
 const MAX_MESSAGE_LENGTH = 24_000;
 const MAX_ATTACHMENTS = 4;
@@ -24,6 +25,31 @@ class AIOrchestrator {
 	async generate(request) {
 		const prepared = await this.prepare(request, { performWebSearch: true });
 		const startedAt = Date.now();
+
+		if (prepared.mode === "research") {
+			const report = await researchAgentService.runResearch({
+				objective: prepared.message,
+				sessionId: prepared.sessionId,
+				userId: request.userId || null,
+				conversationId: prepared.conversationId,
+			});
+			prepared.metadata.webSearch = {
+				queries: report.queries,
+				citations: report.sources,
+			};
+			this.recordExchange(prepared, report.reportMarkdown, []);
+			return {
+				success: true,
+				message: report.reportMarkdown,
+				tools: [],
+				citations: report.sources || [],
+				searchQueries: report.queries || [],
+				researchReportId: report.id,
+				mode: prepared.mode,
+				model: "research-agent",
+				latencyMs: Date.now() - startedAt,
+			};
+		}
 
 		let result;
 		if (this.primaryProvider?.isConfigured?.()) {
@@ -82,6 +108,50 @@ class AIOrchestrator {
 		let streamed = false;
 		const executedTools = [];
 		const signal = request.signal;
+
+		if (prepared.mode === "research" && !signal?.aborted) {
+			const progressEvents = [];
+			const report = await researchAgentService.runResearch({
+				objective: prepared.message,
+				sessionId: prepared.sessionId,
+				userId: request.userId || null,
+				conversationId: prepared.conversationId,
+				onProgress: (evt) => progressEvents.push(evt),
+			});
+
+			yield {
+				type: "search",
+				stage: "sources",
+				message: `Deep research completed (${report.sources.length} sources across ${report.iterationsExecuted} queries)`,
+				queries: report.queries,
+				sources: report.sources,
+				sourcesCount: report.sources.length,
+			};
+
+			prepared.metadata.webSearch = {
+				queries: report.queries,
+				citations: report.sources,
+			};
+
+			const chunks = report.reportMarkdown.match(/.{1,120}(\s|$)/gs) || [report.reportMarkdown];
+			for (const chunk of chunks) {
+				if (signal?.aborted) return;
+				yield { type: "chunk", text: chunk, model: "research-agent" };
+			}
+
+			this.recordExchange(prepared, report.reportMarkdown, []);
+			yield {
+				type: "done",
+				mode: prepared.mode,
+				model: "research-agent",
+				tools: [],
+				citations: report.sources || [],
+				searchQueries: report.queries || [],
+				researchReportId: report.id,
+				latencyMs: Date.now() - startedAt,
+			};
+			return;
+		}
 
 		if (prepared.webSearchDecision?.needsSearch && !signal?.aborted) {
 			const queries = generateSearchQueries(prepared.message);

@@ -274,6 +274,7 @@ async function handleChatRequest(req, res) {
 		const result = await ai.generate({
 			...req.body,
 			sessionId,
+			userId,
 			conversationId,
 		});
 
@@ -341,6 +342,7 @@ async function handleChatStream(req, res) {
 		for await (const event of ai.stream({
 			...req.body,
 			sessionId,
+			userId,
 			conversationId,
 			signal: abortController.signal,
 		})) {
