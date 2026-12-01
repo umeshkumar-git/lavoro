@@ -92,7 +92,7 @@ function detectConflictsAndLimitations(sources = [], meta = {}) {
 
 	if (meta.isDemo) {
 		limitations.push(
-			"External web search API keys are not configured; findings rely on the offline verification corpus rather than live internet pages.",
+			"Live web search was inactive during this run; findings rely on the offline reference corpus rather than live internet pages.",
 		);
 	}
 	if (sources.length < 2) {

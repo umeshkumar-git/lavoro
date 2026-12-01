@@ -1,4 +1,8 @@
-const { SearchProvider, normalizeSearchResult } = require("./searchProvider");
+const {
+	SearchProvider,
+	normalizeSearchResult,
+	normalizeFetchError,
+} = require("./searchProvider");
 
 class GoogleSearchAdapter extends SearchProvider {
 	constructor({ apiKey, engineId, fetchImpl, timeoutMs = 8000 } = {}) {
@@ -53,7 +57,10 @@ class GoogleSearchAdapter extends SearchProvider {
 			let data;
 			try {
 				data = await response.json();
-			} catch {
+			} catch (jsonErr) {
+				if (controller.signal.aborted) {
+					throw normalizeFetchError(jsonErr, "Google");
+				}
 				const err = new Error("Google Search returned invalid JSON response.");
 				err.statusCode = 502;
 				throw err;
@@ -90,6 +97,8 @@ class GoogleSearchAdapter extends SearchProvider {
 				isDemo: false,
 				results,
 			};
+		} catch (err) {
+			throw normalizeFetchError(err, "Google");
 		} finally {
 			clearTimeout(timer);
 		}

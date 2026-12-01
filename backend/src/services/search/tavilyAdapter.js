@@ -1,4 +1,8 @@
-const { SearchProvider, normalizeSearchResult } = require("./searchProvider");
+const {
+	SearchProvider,
+	normalizeSearchResult,
+	normalizeFetchError,
+} = require("./searchProvider");
 
 class TavilySearchAdapter extends SearchProvider {
 	constructor({ apiKey, fetchImpl, timeoutMs = 8000 } = {}) {
@@ -48,7 +52,10 @@ class TavilySearchAdapter extends SearchProvider {
 			let data;
 			try {
 				data = await response.json();
-			} catch {
+			} catch (jsonErr) {
+				if (controller.signal.aborted) {
+					throw normalizeFetchError(jsonErr, "Tavily");
+				}
 				const err = new Error("Tavily search returned invalid JSON response.");
 				err.statusCode = 502;
 				throw err;
@@ -79,6 +86,8 @@ class TavilySearchAdapter extends SearchProvider {
 				isDemo: false,
 				results,
 			};
+		} catch (err) {
+			throw normalizeFetchError(err, "Tavily");
 		} finally {
 			clearTimeout(timer);
 		}

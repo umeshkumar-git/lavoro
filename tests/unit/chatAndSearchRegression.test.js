@@ -290,7 +290,11 @@ test("Web Search blocks silent mock results in production, propagates malformed 
 	assert.equal(unconfRes.success, false);
 	assert.equal(unconfRes.statusCode, 503);
 	assert.equal(unconfRes.citations.length, 0);
-	assert.match(unconfRes.limitation, /not configured/i);
+	assert.match(unconfRes.limitation, /unavailable/i);
+	assert.doesNotMatch(
+		unconfRes.limitation,
+		/TAVILY_API_KEY|BRAVE_SEARCH_API_KEY|GOOGLE_SEARCH_API_KEY|GOOGLE_SEARCH_ENGINE_ID|credentials|not configured/i,
+	);
 
 	// 2. Malformed upstream JSON / payload triggers fallback to healthy secondary provider
 	const malformedTavily = new TavilySearchAdapter({
