@@ -1,11 +1,14 @@
 const app = require("./src/app");
 const config = require("./src/config");
+const logger = require("./src/config/logger");
+const telemetry = require("./src/config/telemetry");
 const { closeDatabase } = require("./src/db");
 
 const server = app.listen(config.port, "0.0.0.0", () => {
+	const actualPort = server.address()?.port ?? config.port;
 	console.log("-----------------------------------------");
-	console.log(`Lavoro is running at http://localhost:${config.port}`);
-	console.log(`Health check: http://localhost:${config.port}/api/health`);
+	console.log(`Lavoro is running at http://localhost:${actualPort}`);
+	console.log(`Health check: http://localhost:${actualPort}/api/health`);
 	console.log("-----------------------------------------");
 });
 
@@ -26,8 +29,13 @@ function gracefulShutdown(signal) {
 	}, 10_000);
 	forceExitTimer.unref();
 
-	server.close(() => {
+	server.close(async () => {
 		closeDatabase();
+		try {
+			await telemetry.shutdown();
+		} catch (error) {
+			logger.warn({ err: error }, "Telemetry shutdown encountered an error.");
+		}
 		clearTimeout(forceExitTimer);
 		console.log("Graceful shutdown complete.");
 		process.exit(0);
