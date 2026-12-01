@@ -22,7 +22,7 @@
 		"@axe-core/playwright": "^4.14.0",
 		"@eslint/js": "^10.0.1",
 		"@playwright/test": "^1.65.1",
-		"autocannon": "^8.0.0",
+		"autocannon": "^9.0.0",
 		"c8": "^12.0.0",
 		"eslint": "^10.15.0",
 		"eslint-config-prettier": "^10.1.8",
@@ -49,5 +49,11 @@
 		"express-rate-limit": "^8.7.4",
 		"marked": "^18.2.0",
 		"pino-http": "^11.0.0"
+	},
+	"overrides": {
+		"test-exclude": {
+			"glob": "^14.0.7",
+			"minimatch": "^11.0.10"
+		}
 	}
 }
