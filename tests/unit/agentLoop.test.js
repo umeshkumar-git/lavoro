@@ -299,3 +299,103 @@ test("GeminiProvider runAgentLoop fails over to secondary model on 400/401/quota
 	assert.equal(result.model, "gemini-3.1-flash-lite");
 	assert.equal(result.text, "Fallback model response succeeded.");
 });
+
+test("DemoProvider createSynthesizedDemoResponse handles comparison, table, and ordinary web-search responses cleanly", async () => {
+	const provider = new DemoProvider();
+	const sampleCitations = [
+		{
+			index: 1,
+			title: "API Architecture Reference",
+			domain: "developer.mozilla.org",
+			publishedAt: "2026-11-15",
+			snippet: "Overview of HTTP caching, endpoints, and schema design.",
+		},
+		{
+			index: 2,
+			title: "Modern Distributed Systems",
+			domain: "arxiv.org",
+			publishedAt: "2026-11-20",
+			snippet: "Evaluation of latency and contract strictness across protocols.",
+		},
+	];
+
+	// 1. Comparison request without web search
+	const comparisonNoSearch = await provider.runAgentLoop({
+		prompt: "Compare REST vs GraphQL",
+		metadata: {
+			mode: "assistant",
+			message: "Compare REST vs GraphQL",
+		},
+		executeTool: async () => ({ success: true }),
+	});
+	assert.match(comparisonNoSearch.text, /### Technical Comparison/);
+	assert.match(comparisonNoSearch.text, /\| Approach \| Strengths \| Common Use Cases \|/);
+	assert.match(comparisonNoSearch.text, /\| :--- \| :--- \| :--- \|/);
+	assert.match(comparisonNoSearch.text, /\| REST API \|/);
+	assert.doesNotMatch(comparisonNoSearch.text, /Web-Grounded Summary/);
+
+	// 2. Comparison request with web-search citations retains citations alongside table
+	const comparisonWithSearch = await provider.runAgentLoop({
+		prompt: "Compare REST vs GraphQL",
+		metadata: {
+			mode: "assistant",
+			message: "Compare REST vs GraphQL",
+			webSearch: {
+				provider: "mock",
+				isDemo: true,
+				citations: sampleCitations,
+			},
+		},
+		executeTool: async () => ({ success: true }),
+	});
+	assert.match(comparisonWithSearch.text, /### Web-Grounded Summary/);
+	assert.match(comparisonWithSearch.text, /\| Approach \| Strengths \| Common Use Cases \|/);
+	assert.match(comparisonWithSearch.text, /\| :--- \| :--- \| :--- \|/);
+	assert.match(comparisonWithSearch.text, /API Architecture Reference/);
+	assert.match(comparisonWithSearch.text, /Modern Distributed Systems/);
+	assert.match(comparisonWithSearch.text, /\[1\]/);
+	assert.match(comparisonWithSearch.text, /\[2\]/);
+
+	// 3. Ordinary web-search request without comparison does not include a comparison table
+	const ordinarySearch = await provider.runAgentLoop({
+		prompt: "What are the latest developments in artificial intelligence?",
+		metadata: {
+			mode: "assistant",
+			message: "What are the latest developments in artificial intelligence?",
+			webSearch: {
+				provider: "mock",
+				isDemo: true,
+				citations: sampleCitations,
+			},
+		},
+		executeTool: async () => ({ success: true }),
+	});
+	assert.match(ordinarySearch.text, /### Web-Grounded Summary/);
+	assert.match(ordinarySearch.text, /API Architecture Reference/);
+	assert.match(ordinarySearch.text, /\[1\]/);
+	assert.doesNotMatch(ordinarySearch.text, /\| Approach \| Strengths \| Common Use Cases \|/);
+	assert.doesNotMatch(ordinarySearch.text, /\| :--- \|/);
+	assert.doesNotMatch(ordinarySearch.text, /### Technical Comparison/);
+
+	// 4. Explicit Markdown table request with web-search citations includes table and retains citations
+	const explicitTableWithSearch = await provider.runAgentLoop({
+		prompt: "Summarize these findings in a markdown table",
+		metadata: {
+			mode: "assistant",
+			message: "Summarize these findings in a markdown table",
+			webSearch: {
+				provider: "mock",
+				isDemo: true,
+				citations: sampleCitations,
+			},
+		},
+		executeTool: async () => ({ success: true }),
+	});
+	assert.match(explicitTableWithSearch.text, /### Web-Grounded Summary/);
+	assert.match(explicitTableWithSearch.text, /\| Approach \| Strengths \| Common Use Cases \|/);
+	assert.match(explicitTableWithSearch.text, /\| :--- \| :--- \| :--- \|/);
+	assert.match(explicitTableWithSearch.text, /API Architecture Reference/);
+	assert.match(explicitTableWithSearch.text, /Modern Distributed Systems/);
+	assert.match(explicitTableWithSearch.text, /\[1\]/);
+	assert.match(explicitTableWithSearch.text, /\[2\]/);
+});
