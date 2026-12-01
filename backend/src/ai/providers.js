@@ -701,10 +701,16 @@ function detectToolIntent(message) {
 	return null;
 }
 
+const COMPARISON_TABLE_MARKDOWN =
+	"| Approach | Strengths | Common Use Cases |\n| :--- | :--- | :--- |\n| REST API | Simple HTTP caching, predictable resource URLs | Public APIs, CRUD services |\n| GraphQL | Flexible client-driven queries, single endpoint | Complex UI data graphs |\n| gRPC | Compact binary payloads, strict protobuf contracts | Low-latency microservice calls |";
+
 function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 	const mode = metadata.mode || "assistant";
 	const tool = tools[0];
 	const webSearch = metadata.webSearch;
+	const wantsComparisonTable = /\b(compare|comparison|vs\.?|markdown table|table)\b/i.test(
+		String(metadata.message || ""),
+	);
 
 	if (webSearch) {
 		const citations = webSearch.citations || [];
@@ -724,7 +730,9 @@ function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 			`${webSearch.provider}). Configure \`TAVILY_API_KEY\`, \`BRAVE_SEARCH_API_KEY\`, or \`GOOGLE_SEARCH_API_KEY\` for live web results.*`
 			: "";
 
-		return `### Web-Grounded Summary\n\nBased on **${citations.length} retrieved source${citations.length === 1 ? "" : "s"}**, here are the key findings for **"${metadata.message || "your question"}"**:\n\n${findings}\n\n**Synthesis:** The consulted sources highlight the primary developments, documentation, and current context above [1]${citations.length > 1 ? ` [2]` : ""}. Inspect the citation cards below to verify the original references.${sourceNote}`;
+		const tableSection = wantsComparisonTable ? `${COMPARISON_TABLE_MARKDOWN}\n\n` : "";
+
+		return `### Web-Grounded Summary\n\nBased on **${citations.length} retrieved source${citations.length === 1 ? "" : "s"}**, here are the key findings for **"${metadata.message || "your question"}"**:\n\n${tableSection}${findings}\n\n**Synthesis:** The consulted sources highlight the primary developments, documentation, and current context above [1]${citations.length > 1 ? ` [2]` : ""}. Inspect the citation cards below to verify the original references.${sourceNote}`;
 	}
 
 	if (tool) {
@@ -774,8 +782,8 @@ function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 		? tasks.map((t, i) => `${i + 1}. **${t.title}** (${t.priority || "medium"})`).join("\n")
 		: "You do not have any tasks yet. Ask me to create one anytime if needed.";
 
-	if (/\b(compare|comparison|vs\.?|markdown table|table)\b/i.test(String(metadata.message || ""))) {
-		return `### Technical Comparison\n\n| Approach | Strengths | Common Use Cases |\n| :--- | :--- | :--- |\n| REST API | Simple HTTP caching, predictable resource URLs | Public APIs, CRUD services |\n| GraphQL | Flexible client-driven queries, single endpoint | Complex UI data graphs |\n| gRPC | Compact binary payloads, strict protobuf contracts | Low-latency microservice calls |\n\nLet me know if you want to explore trade-offs for a specific architecture.`;
+	if (wantsComparisonTable) {
+		return `### Technical Comparison\n\n${COMPARISON_TABLE_MARKDOWN}\n\nLet me know if you want to explore trade-offs for a specific architecture.`;
 	}
 
 	const userQuestion = String(metadata.message || "").trim();
