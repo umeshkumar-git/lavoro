@@ -48,7 +48,26 @@ function requireRole(...roles) {
 	};
 }
 
+function optionalAuthenticate(req, _res, next) {
+	const header = req.headers.authorization || "";
+	const token = header.startsWith("Bearer ") ? header.slice(7) : null;
+	if (!token) return next();
+
+	try {
+		const payload = verifyToken(token);
+		req.user = {
+			id: payload.sub,
+			email: payload.email,
+			role: payload.role || USER_ROLES.USER,
+		};
+	} catch {
+		// Invalid or expired optional token falls back cleanly to anonymous session scope
+	}
+	return next();
+}
+
 module.exports = {
 	authenticate,
+	optionalAuthenticate,
 	requireRole,
 };

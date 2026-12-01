@@ -38,6 +38,11 @@ function resolveDbPath(url) {
 	if (!trimmed) return null;
 
 	if (trimmed === ":memory:" || trimmed === "sqlite://:memory:") {
+		if (process.env.NODE_ENV === "production") {
+			throw new Error(
+				"In-memory SQLite (:memory:) is forbidden when NODE_ENV=production. Configure a persistent file path.",
+			);
+		}
 		return ":memory:";
 	}
 

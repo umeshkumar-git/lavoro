@@ -17,7 +17,13 @@ class ConversationService {
 			throw error;
 		}
 
-		if (conversation.sessionId !== sessionId && (!userId || conversation.userId !== userId)) {
+		if (conversation.userId) {
+			if (!userId || conversation.userId !== userId) {
+				const error = new Error("Access denied to conversation.");
+				error.statusCode = 403;
+				throw error;
+			}
+		} else if (conversation.sessionId !== sessionId) {
 			const error = new Error("Access denied to conversation.");
 			error.statusCode = 403;
 			throw error;

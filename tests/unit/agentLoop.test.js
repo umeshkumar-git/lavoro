@@ -7,7 +7,11 @@ const {
 	formatToolMessage,
 } = require("../../backend/src/ai/tools");
 const { AIOrchestrator } = require("../../backend/src/ai/orchestrator");
-const { DemoProvider, detectToolIntent } = require("../../backend/src/ai/providers");
+const {
+	DemoProvider,
+	GeminiProvider,
+	detectToolIntent,
+} = require("../../backend/src/ai/providers");
 const { getTasks, getReminders } = require("../../backend/src/data/store");
 
 test("TOOL_DECLARATIONS defines JSON Schema tools conforming to function calling standards", () => {
@@ -198,4 +202,100 @@ test("DemoProvider produces tailored responses for each productivity mode", asyn
 		});
 		assert.ok(res.text.length > 20, `mode ${mode} should return meaningful text`);
 	}
+});
+
+test("GeminiProvider streamAgentLoop attaches catch to streamResult.response so stream read errors do not trigger unhandledRejection", async () => {
+	let unhandled = false;
+	const onUnhandled = () => {
+		unhandled = true;
+	};
+	process.on("unhandledRejection", onUnhandled);
+
+	try {
+		const fakeClient = {
+			getGenerativeModel: () => ({
+				generateContentStream: async () => ({
+					stream: {
+						[Symbol.asyncIterator]() {
+							return {
+								async next() {
+									throw new Error("Error reading from the stream");
+								},
+							};
+						},
+					},
+					response: Promise.reject(new Error("Error reading from the stream")),
+				}),
+			}),
+		};
+
+		const provider = new GeminiProvider({
+			apiKey: "fake-key",
+			modelNames: ["gemini-3-flash-preview"],
+			GoogleGenerativeAI: class {
+				constructor() {
+					return fakeClient;
+				}
+			},
+		});
+
+		await assert.rejects(async () => {
+			for await (const _chunk of provider.streamAgentLoop({
+				prompt: "Hello",
+				sessionId: "stream-err-test",
+				executeTool: async () => ({ success: true }),
+			})) {
+				/* consume */
+			}
+		}, /Error reading from the stream/);
+
+		await new Promise((r) => setTimeout(r, 20));
+		assert.equal(unhandled, false);
+	} finally {
+		process.off("unhandledRejection", onUnhandled);
+	}
+});
+
+test("GeminiProvider runAgentLoop fails over to secondary model on 400/401/quota failure instead of returning early error string", async () => {
+	const modelsTried = [];
+	const fakeClient = {
+		getGenerativeModel: ({ model }) => ({
+			startChat: () => ({
+				sendMessage: async () => {
+					modelsTried.push(model);
+					if (model === "gemini-3-flash-preview") {
+						const err = new Error("Quota exceeded");
+						err.status = 403;
+						throw err;
+					}
+					return {
+						response: {
+							text: () => "Fallback model response succeeded.",
+							functionCalls: () => [],
+						},
+					};
+				},
+			}),
+		}),
+	};
+
+	const provider = new GeminiProvider({
+		apiKey: "fake-key",
+		modelNames: ["gemini-3-flash-preview", "gemini-3.1-flash-lite"],
+		GoogleGenerativeAI: class {
+			constructor() {
+				return fakeClient;
+			}
+		},
+	});
+
+	const result = await provider.runAgentLoop({
+		prompt: "Summarize priorities",
+		sessionId: "gemini-model-failover",
+		executeTool: async () => ({ success: true }),
+	});
+
+	assert.deepEqual(modelsTried, ["gemini-3-flash-preview", "gemini-3.1-flash-lite"]);
+	assert.equal(result.model, "gemini-3.1-flash-lite");
+	assert.equal(result.text, "Fallback model response succeeded.");
 });

@@ -15,8 +15,10 @@ class ConversationRepository {
 	list({ sessionId, userId }) {
 		const db = this._getDb();
 		if (!db) {
-			const list = Array.from(inMemoryConversations.values()).filter(
-				(c) => c.sessionId === sessionId || (userId && c.userId === userId),
+			const list = Array.from(inMemoryConversations.values()).filter((c) =>
+				c.userId
+					? Boolean(userId && c.userId === userId)
+					: c.sessionId === sessionId,
 			);
 			return list.sort((a, b) => {
 				if (a.isPinned !== b.isPinned) return b.isPinned - a.isPinned;
@@ -29,7 +31,7 @@ class ConversationRepository {
 				.prepare(`
 					SELECT id, session_id as sessionId, user_id as userId, title, is_pinned as isPinned, created_at as createdAt, updated_at as updatedAt
 					FROM conversations
-					WHERE user_id = ? OR session_id = ?
+					WHERE user_id = ? OR (user_id IS NULL AND session_id = ?)
 					ORDER BY is_pinned DESC, updated_at DESC
 				`)
 				.all(userId, sessionId);
@@ -39,7 +41,7 @@ class ConversationRepository {
 			.prepare(`
 				SELECT id, session_id as sessionId, user_id as userId, title, is_pinned as isPinned, created_at as createdAt, updated_at as updatedAt
 				FROM conversations
-				WHERE session_id = ?
+				WHERE user_id IS NULL AND session_id = ?
 				ORDER BY is_pinned DESC, updated_at DESC
 			`)
 			.all(sessionId);

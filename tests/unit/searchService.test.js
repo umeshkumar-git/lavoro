@@ -207,3 +207,65 @@ test("API Integration: GET /api/search/status, POST /api/search, and POST /api/c
 	assert.ok(chatRes.body.citations.length >= 1);
 	assert.match(chatRes.body.message, /\[1\]/);
 });
+
+test("Search Provider Chain & Adapters: covers primary/fallback resolution, normalization, and non-HTTP filtering", async () => {
+	const { resolveSearchProviderChain } = require("../../backend/src/services/search");
+	const { BraveSearchAdapter } = require("../../backend/src/services/search/braveAdapter");
+	const { GoogleSearchAdapter } = require("../../backend/src/services/search/googleAdapter");
+
+	// Missing keys in auto mode falls back cleanly to mock
+	const autoEmpty = resolveSearchProviderChain({});
+	assert.equal(autoEmpty.primary.name, "mock");
+	assert.equal(autoEmpty.chain.length, 1);
+
+	// Configured Tavily + Brave builds primary -> fallback -> mock chain
+	const autoMulti = resolveSearchProviderChain({
+		TAVILY_API_KEY: "tvly-valid-placeholder",
+		BRAVE_SEARCH_API_KEY: "BSA-valid-placeholder",
+	});
+	assert.deepEqual(
+		autoMulti.chain.map((p) => p.name),
+		["tavily", "brave", "mock"],
+	);
+
+	// Unconfigured explicit provider fails closed with 401
+	const unconfiguredBrave = new BraveSearchAdapter({ apiKey: "your_brave_key" });
+	assert.equal(unconfiguredBrave.isConfigured(), false);
+	await assert.rejects(() => unconfiguredBrave.search("test"), (e) => e.statusCode === 401);
+
+	// Brave normalization & javascript: URL filtering
+	const brave = new BraveSearchAdapter({
+		apiKey: "BSA-test",
+		fetchImpl: async () => ({
+			ok: true,
+			json: async () => ({
+				web: {
+					results: [
+						{ title: "XSS URL", url: "javascript:alert(1)", description: "bad" },
+						{ title: "Brave Valid", url: "https://nodejs.org/en", description: "Node.js", age: "2 days ago" },
+					],
+				},
+			}),
+		}),
+	});
+	const braveRes = await brave.search("Node.js");
+	assert.equal(braveRes.results.length, 1);
+	assert.equal(braveRes.results[0].domain, "nodejs.org");
+
+	// Google CSE normalization
+	const google = new GoogleSearchAdapter({
+		apiKey: "AIza-test",
+		engineId: "cx-test",
+		fetchImpl: async () => ({
+			ok: true,
+			json: async () => ({
+				items: [
+					{ title: "Google Result", link: "https://developer.mozilla.org/en-US/", snippet: "MDN Docs" },
+				],
+			}),
+		}),
+	});
+	const googleRes = await google.search("MDN");
+	assert.equal(googleRes.results.length, 1);
+	assert.equal(googleRes.results[0].provider, "google");
+});

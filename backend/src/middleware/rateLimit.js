@@ -12,6 +12,11 @@ function createRateLimiter({
 	return function rateLimiter(req, res, next) {
 		const key = keyGenerator(req);
 		const now = Date.now();
+		if (buckets.size > 5000) {
+			for (const [k, b] of buckets.entries()) {
+				if (now > b.resetAt) buckets.delete(k);
+			}
+		}
 		const bucket = buckets.get(key) || { count: 0, resetAt: now + windowMs };
 
 		if (now > bucket.resetAt) {

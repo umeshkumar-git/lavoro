@@ -166,7 +166,7 @@ class SearchService {
 				return await provider.search(query, options);
 			} catch (err) {
 				lastError = err;
-				if (err.statusCode === 401 || err.statusCode === 403 || attempt >= maxRetries) {
+				if ([400, 401, 403].includes(err.statusCode) || attempt >= maxRetries) {
 					break;
 				}
 				await sleep(150 * (attempt + 1));

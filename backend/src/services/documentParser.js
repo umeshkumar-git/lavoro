@@ -2,6 +2,7 @@ const path = require("node:path");
 const zlib = require("node:zlib");
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_DECOMPRESSED_BYTES = 10 * 1024 * 1024; // 10 MB anti-zip-bomb limit
 const ALLOWED_EXTENSIONS = new Set([".txt", ".md", ".markdown", ".pdf", ".docx"]);
 
 function sanitizeFilename(rawName = "document.txt") {
@@ -47,7 +48,16 @@ function extractTextFromDocxBuffer(buffer) {
 			if (compression === 0) {
 				xmlStr = payload.toString("utf8");
 			} else if (compression === 8) {
-				xmlStr = zlib.inflateRawSync(payload).toString("utf8");
+				try {
+					xmlStr = zlib
+						.inflateRawSync(payload, { maxOutputLength: MAX_DECOMPRESSED_BYTES })
+						.toString("utf8");
+				} catch {
+					throw Object.assign(
+						new Error("DOCX document stream is corrupted or exceeds safe decompression limit."),
+						{ statusCode: 400 },
+					);
+				}
 			} else {
 				throw Object.assign(new Error("Unsupported DOCX compression method."), { statusCode: 400 });
 			}
@@ -83,7 +93,9 @@ function extractTextFromPdfBuffer(buffer) {
 		const streamBytes = Buffer.from(match[1], "latin1");
 		let textCandidate;
 		try {
-			textCandidate = zlib.inflateSync(streamBytes).toString("utf8");
+			textCandidate = zlib
+				.inflateSync(streamBytes, { maxOutputLength: MAX_DECOMPRESSED_BYTES })
+				.toString("utf8");
 		} catch {
 			textCandidate = match[1];
 		}

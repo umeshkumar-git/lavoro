@@ -22,21 +22,21 @@ The evaluation evaluates the agent's ability to:
 
 | ID | Category | Prompt | Expected Tool | Predicted Tool | Status | Latency |
 |:---|:---|:---|:---|:---|:---:|:---|
-| TC-01 | Task Management | "Add a task to review the Q4 financial report tomorrow" | `createTask` | `createTask` | ✅ PASS | 52ms |
-| TC-02 | Task Management | "Create a task: Refactor dashboard CSS with high priority" | `createTask` | `createTask` | ✅ PASS | 3ms |
-| TC-03 | Task Management | "Add to-do: Update dependencies in package.json" | `createTask` | `createTask` | ✅ PASS | 4ms |
-| TC-04 | Task Management | "Put 'Deploy to staging' on my task list with high priority" | `createTask` | `createTask` | ✅ PASS | 3ms |
+| TC-01 | Task Management | "Add a task to review the Q4 financial report tomorrow" | `createTask` | `createTask` | ✅ PASS | 26ms |
+| TC-02 | Task Management | "Create a task: Refactor dashboard CSS with high priority" | `createTask` | `createTask` | ✅ PASS | 2ms |
+| TC-03 | Task Management | "Add to-do: Update dependencies in package.json" | `createTask` | `createTask` | ✅ PASS | 3ms |
+| TC-04 | Task Management | "Put 'Deploy to staging' on my task list with high priority" | `createTask` | `createTask` | ✅ PASS | 2ms |
 | TC-05 | Reminders | "Remind me to take medication at 8 PM tonight" | `addReminder` | `addReminder` | ✅ PASS | 3ms |
-| TC-06 | Reminders | "Set a reminder for the design sync at 3pm" | `addReminder` | `addReminder` | ✅ PASS | 3ms |
-| TC-07 | Reminders | "Remind me tomorrow at 9am to check unread email" | `addReminder` | `addReminder` | ✅ PASS | 1ms |
-| TC-08 | Reminders | "Don't let me forget to call mom at 6pm" | `addReminder` | `addReminder` | ✅ PASS | 2ms |
-| TC-09 | Day Planning | "Plan my day around my meetings and high priority tasks" | `createDailyPlan` | `createDailyPlan` | ✅ PASS | 4ms |
+| TC-06 | Reminders | "Set a reminder for the design sync at 3pm" | `addReminder` | `addReminder` | ✅ PASS | 2ms |
+| TC-07 | Reminders | "Remind me tomorrow at 9am to check unread email" | `addReminder` | `addReminder` | ✅ PASS | 2ms |
+| TC-08 | Reminders | "Don't let me forget to call mom at 6pm" | `addReminder` | `addReminder` | ✅ PASS | 3ms |
+| TC-09 | Day Planning | "Plan my day around my meetings and high priority tasks" | `createDailyPlan` | `createDailyPlan` | ✅ PASS | 5ms |
 | TC-10 | Day Planning | "Build a schedule for my afternoon focus block" | `createDailyPlan` | `createDailyPlan` | ✅ PASS | 3ms |
-| TC-11 | Day Planning | "Create a daily plan for tomorrow morning" | `createDailyPlan` | `createDailyPlan` | ✅ PASS | 2ms |
-| TC-12 | Codebase Search | "Search the codebase for authentication middleware" | `searchProject` | `searchProject` | ✅ PASS | 55ms |
-| TC-13 | Codebase Search | "Find references to Redis in our repository" | `searchProject` | `searchProject` | ✅ PASS | 31ms |
-| TC-14 | Knowledge Retrieval | "Find any documents about our cloud deployment architecture" | `queryDocuments` | `queryDocuments` | ✅ PASS | 3ms |
-| TC-15 | Knowledge Retrieval | "Search our knowledge base for project onboarding notes" | `queryDocuments` | `queryDocuments` | ✅ PASS | 1ms |
+| TC-11 | Day Planning | "Create a daily plan for tomorrow morning" | `createDailyPlan` | `createDailyPlan` | ✅ PASS | 3ms |
+| TC-12 | Codebase Search | "Search the codebase for authentication middleware" | `searchProject` | `searchProject` | ✅ PASS | 41ms |
+| TC-13 | Codebase Search | "Find references to Redis in our repository" | `searchProject` | `searchProject` | ✅ PASS | 29ms |
+| TC-14 | Knowledge Retrieval | "Find any documents about our cloud deployment architecture" | `queryDocuments` | `queryDocuments` | ✅ PASS | 2ms |
+| TC-15 | Knowledge Retrieval | "Search our knowledge base for project onboarding notes" | `queryDocuments` | `queryDocuments` | ✅ PASS | 2ms |
 | TC-16 | Conversational | "What is the capital of Italy?" | `none` | `none` | ✅ PASS | 3ms |
 | TC-17 | Conversational | "Can you explain what the Eisenhower Matrix is?" | `none` | `none` | ✅ PASS | 2ms |
 | TC-18 | Conversational | "Write a polite email asking a colleague for project status" | `none` | `none` | ✅ PASS | 1ms |

@@ -384,7 +384,11 @@ class ResearchAgentService {
 		if (!report) {
 			throw Object.assign(new Error("Research report not found."), { statusCode: 404 });
 		}
-		if (report.sessionId !== sessionId && (!userId || report.userId !== userId)) {
+		if (report.userId) {
+			if (!userId || report.userId !== userId) {
+				throw Object.assign(new Error("Access denied to research report."), { statusCode: 403 });
+			}
+		} else if (report.sessionId !== sessionId) {
 			throw Object.assign(new Error("Access denied to research report."), { statusCode: 403 });
 		}
 		return report;

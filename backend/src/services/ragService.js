@@ -296,8 +296,10 @@ async function indexDocuments(documents = [], ownership = {}) {
 function matchesOwnership(rowSessionId, rowUserId, ownership = {}) {
 	const { sessionId, userId } = ownership;
 	if (!sessionId && !userId) return true;
+	if (rowUserId) {
+		return Boolean(userId && rowUserId === userId);
+	}
 	if (sessionId && rowSessionId === sessionId) return true;
-	if (userId && rowUserId === userId) return true;
 	return false;
 }
 
@@ -324,13 +326,19 @@ async function queryDocuments(query, limit = 5, ownership = {}) {
 		if (sessionId && userId) {
 			rows = db
 				.prepare(
-					"SELECT id, content, metadata_json, embedding_json, session_id, user_id FROM rag_documents WHERE session_id = ? OR user_id = ?",
+					"SELECT id, content, metadata_json, embedding_json, session_id, user_id FROM rag_documents WHERE user_id = ? OR (user_id IS NULL AND session_id = ?)",
 				)
-				.all(sessionId, userId);
+				.all(userId, sessionId);
+		} else if (userId) {
+			rows = db
+				.prepare(
+					"SELECT id, content, metadata_json, embedding_json, session_id, user_id FROM rag_documents WHERE user_id = ?",
+				)
+				.all(userId);
 		} else if (sessionId) {
 			rows = db
 				.prepare(
-					"SELECT id, content, metadata_json, embedding_json, session_id, user_id FROM rag_documents WHERE session_id = ?",
+					"SELECT id, content, metadata_json, embedding_json, session_id, user_id FROM rag_documents WHERE user_id IS NULL AND session_id = ?",
 				)
 				.all(sessionId);
 		} else {
@@ -376,13 +384,19 @@ function listDocuments(ownership = {}) {
 		if (sessionId && userId) {
 			rows = db
 				.prepare(
-					"SELECT id, content, metadata_json, created_at, session_id, user_id FROM rag_documents WHERE session_id = ? OR user_id = ? ORDER BY created_at DESC",
+					"SELECT id, content, metadata_json, created_at, session_id, user_id FROM rag_documents WHERE user_id = ? OR (user_id IS NULL AND session_id = ?) ORDER BY created_at DESC",
 				)
-				.all(sessionId, userId);
+				.all(userId, sessionId);
+		} else if (userId) {
+			rows = db
+				.prepare(
+					"SELECT id, content, metadata_json, created_at, session_id, user_id FROM rag_documents WHERE user_id = ? ORDER BY created_at DESC",
+				)
+				.all(userId);
 		} else if (sessionId) {
 			rows = db
 				.prepare(
-					"SELECT id, content, metadata_json, created_at, session_id, user_id FROM rag_documents WHERE session_id = ? ORDER BY created_at DESC",
+					"SELECT id, content, metadata_json, created_at, session_id, user_id FROM rag_documents WHERE user_id IS NULL AND session_id = ? ORDER BY created_at DESC",
 				)
 				.all(sessionId);
 		} else {

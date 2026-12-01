@@ -33,7 +33,7 @@ class MemoryService {
 			return Array.from(inMemoryUserMemories.values())
 				.filter(
 					(m) =>
-						(m.sessionId === sessionId || (userId && m.userId === userId)) &&
+						(m.userId ? Boolean(userId && m.userId === userId) : m.sessionId === sessionId) &&
 						(!onlyApproved || m.approved),
 				)
 				.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
@@ -42,12 +42,12 @@ class MemoryService {
 		const rows = userId
 			? db
 					.prepare(
-						`SELECT * FROM user_memories WHERE (user_id = ? OR session_id = ?) ${onlyApproved ? "AND approved = 1" : ""} ORDER BY updated_at DESC`,
+						`SELECT * FROM user_memories WHERE (user_id = ? OR (user_id IS NULL AND session_id = ?)) ${onlyApproved ? "AND approved = 1" : ""} ORDER BY updated_at DESC`,
 					)
 					.all(userId, sessionId)
 			: db
 					.prepare(
-						`SELECT * FROM user_memories WHERE session_id = ? ${onlyApproved ? "AND approved = 1" : ""} ORDER BY updated_at DESC`,
+						`SELECT * FROM user_memories WHERE user_id IS NULL AND session_id = ? ${onlyApproved ? "AND approved = 1" : ""} ORDER BY updated_at DESC`,
 					)
 					.all(sessionId);
 
@@ -110,7 +110,11 @@ class MemoryService {
 		if (!record) {
 			throw Object.assign(new Error("Memory not found."), { statusCode: 404 });
 		}
-		if (record.sessionId !== sessionId && (!userId || record.userId !== userId)) {
+		if (record.userId) {
+			if (!userId || record.userId !== userId) {
+				throw Object.assign(new Error("Access denied to memory item."), { statusCode: 403 });
+			}
+		} else if (record.sessionId !== sessionId) {
 			throw Object.assign(new Error("Access denied to memory item."), { statusCode: 403 });
 		}
 		return record;
@@ -161,19 +165,20 @@ class MemoryService {
 		const db = this._getDb();
 		if (!db) {
 			for (const [id, m] of inMemoryUserMemories.entries()) {
-				if (m.sessionId === sessionId || (userId && m.userId === userId)) {
+				const owned = m.userId ? Boolean(userId && m.userId === userId) : m.sessionId === sessionId;
+				if (owned) {
 					inMemoryUserMemories.delete(id);
 				}
 			}
 			return true;
 		}
 		if (userId) {
-			db.prepare("DELETE FROM user_memories WHERE session_id = ? OR user_id = ?").run(
-				sessionId,
+			db.prepare("DELETE FROM user_memories WHERE user_id = ? OR (user_id IS NULL AND session_id = ?)").run(
 				userId,
+				sessionId,
 			);
 		} else {
-			db.prepare("DELETE FROM user_memories WHERE session_id = ?").run(sessionId);
+			db.prepare("DELETE FROM user_memories WHERE user_id IS NULL AND session_id = ?").run(sessionId);
 		}
 		return true;
 	}

@@ -28,7 +28,8 @@ This guide details deploying Lavoro to **Docker**, **Google Cloud Run**, **Rende
 | `AI_RATE_LIMIT_PER_MIN` | Optional | `20` | Maximum AI requests per minute per user/IP. |
 | `TAVILY_API_KEY` | Optional | `tvly-...` | Live web search provider (falls back to offline mock corpus if unset). |
 | `BRAVE_SEARCH_API_KEY` | Optional | `BSA...` | Secondary live web search provider. |
-| `GOOGLE_SEARCH_API_KEY` | Optional | `AIza...` | Google Custom Search JSON API key (paired with `GOOGLE_CSE_ID`). |
+| `GOOGLE_SEARCH_API_KEY` | Optional | `AIza...` | Google Custom Search JSON API key (paired with `GOOGLE_SEARCH_ENGINE_ID`). |
+| `GOOGLE_SEARCH_ENGINE_ID` | Optional | `012345...` | Google Programmable Search Engine (`cx`) identifier. |
 | `GEMINI_STREAM_TIMEOUT_MS` | Optional | `8000` | Bounded streaming timeout before fallback to DemoProvider. |
 | `ENABLE_PROJECT_TOOLS` | Optional | `false` | Code tool access (strictly disabled in production). |
 
@@ -230,6 +231,13 @@ sqlite3 "backups/lavoro-$(date +%F).db" "PRAGMA integrity_check;"
 ```
 
 To restore cleanly: stop the container/process (waiting for `SIGTERM` graceful shutdown to flush SQLite and close sockets), replace `data/lavoro.db` alongside removing stale `-wal`/`-shm` sidecars if switching snapshots, and restart with `npm start` (auto-migrations run idempotently).
+
+### Rollback Procedure
+
+1. Pause/stop incoming deployment rollout and take a pre-rollback SQLite snapshot (`sqlite3 data/lavoro.db ".backup 'backups/pre-rollback.db'"`).
+2. Restore the previous known-good container image / Git commit (`git checkout <previous-tag>`) on Render / Cloud Run / Docker.
+3. Because migrations `006`–`008` are purely additive, rolling back application binaries against an upgraded SQLite file requires restoring the pre-release `.backup` snapshot ONLY if schema reversion is required.
+4. Re-verify `/api/health` (`200 OK`, `"database": "sqlite"`) before resuming traffic.
 
 ---
 

@@ -30,19 +30,23 @@ class ResearchRepository {
 		const db = this._getDb();
 		if (!db) {
 			return Array.from(inMemoryReports.values())
-				.filter((r) => r.sessionId === sessionId || (userId && r.userId === userId))
+				.filter((r) =>
+					r.userId
+						? Boolean(userId && r.userId === userId)
+						: r.sessionId === sessionId,
+				)
 				.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
 		}
 
 		const rows = userId
 			? db
 					.prepare(
-						`SELECT * FROM research_reports WHERE user_id = ? OR session_id = ? ORDER BY updated_at DESC`,
+						`SELECT * FROM research_reports WHERE user_id = ? OR (user_id IS NULL AND session_id = ?) ORDER BY updated_at DESC`,
 					)
 					.all(userId, sessionId)
 			: db
 					.prepare(
-						`SELECT * FROM research_reports WHERE session_id = ? ORDER BY updated_at DESC`,
+						`SELECT * FROM research_reports WHERE user_id IS NULL AND session_id = ? ORDER BY updated_at DESC`,
 					)
 					.all(sessionId);
 

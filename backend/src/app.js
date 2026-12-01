@@ -33,7 +33,7 @@ const db = require("./db");
 const { createRequestLogger } = require("./middleware/requestLogger");
 const { createRateLimiter, aiRateLimiter } = require("./middleware/rateLimit");
 const { validateBody } = require("./middleware/validation");
-const { authenticate, requireRole } = require("./middleware/auth");
+const { authenticate, optionalAuthenticate, requireRole } = require("./middleware/auth");
 const { USER_ROLES } = require("./shared/constants");
 const {
 	profileSchema,
@@ -152,6 +152,7 @@ if (!process.env.BENCHMARK_MODE) {
 		: 300;
 	app.use("/api", createRateLimiter({ windowMs: 60_000, max: apiMax }));
 }
+app.use("/api", optionalAuthenticate);
 app.use("/api", apiRoutes);
 app.use(express.static(frontendDir));
 

@@ -34,11 +34,8 @@ class GeminiProvider {
 				);
 
 				if (!geminiCall.success && geminiCall.isFallback) {
-					return {
-						text: geminiCall.text,
-						model: modelName,
-						tools: [],
-					};
+					lastError = new Error(geminiCall.error || geminiCall.text);
+					continue;
 				}
 
 				let response = geminiCall.raw;
@@ -147,6 +144,11 @@ class GeminiProvider {
 						const streamResult = await model.generateContentStream(prompt, {
 							signal: timeoutController.signal,
 						});
+						// Attach a noop catch on the secondary tee'd response promise so
+						// aborted/failed Gemini streams never trigger an unhandledRejection crash.
+						if (streamResult?.response && typeof streamResult.response.catch === "function") {
+							streamResult.response.catch(() => {});
+						}
 						for await (const chunk of streamResult.stream) {
 							if (signal?.aborted) return;
 							const chunkText =
@@ -444,7 +446,7 @@ function createSynthesizedDemoResponse(metadata = {}, tools = []) {
 
 		const sourceNote = webSearch.isDemo
 			? `\n> *Note: Running with the offline demo search corpus (` +
-				`${webSearch.provider}). Configure \`TAVILY_API_KEY\`, \`BRAVE_SEARCH_API_KEY\`, or \`GOOGLE_SEARCH_API_KEY\` for live web results.*`
+			`${webSearch.provider}). Configure \`TAVILY_API_KEY\`, \`BRAVE_SEARCH_API_KEY\`, or \`GOOGLE_SEARCH_API_KEY\` for live web results.*`
 			: "";
 
 		return `### Web-Grounded Summary\n\nBased on **${citations.length} retrieved source${citations.length === 1 ? "" : "s"}**, here are the key findings for **"${metadata.message || "your question"}"**:\n\n${findings}\n\n**Synthesis:** The consulted sources highlight the primary developments, documentation, and current context above [1]${citations.length > 1 ? ` [2]` : ""}. Inspect the citation cards below to verify the original references.${sourceNote}`;
